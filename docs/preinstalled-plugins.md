@@ -60,6 +60,12 @@ Only declaration-only updates that ask for no new permissions may update
 automatically. Native-code updates require explicit review. The initial
 migration must not silently grant any new capabilities.
 
+## Later preinstalled plugins
+
+`dora` is a later engine plugin, not part of the 12 migrated packages. It needs
+a local Dora SSR 1.10.2+ installation for its Web runtime and native features,
+and its package does not contain `www/web-player` or the Dora executable.
+
 ## Local packaging check
 
 ```sh
