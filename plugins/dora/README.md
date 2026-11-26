@@ -1,0 +1,61 @@
+# Dora SSR
+
+Make Dora SSR games in OhMyGame. A `dora-game` project plays in the game panel
+as a Web build, and the native Dora engine can run it through Dora's own local
+service.
+
+Official OhMyGame plugin `ohmygame/dora`.
+
+## Requirements
+
+- Dora SSR 1.10.2 or later, installed on this computer. The plugin reads the
+  Web runtime from the installation's `www/web-player`; it does not ship the
+  runtime or the engine.
+- Set **Dora executable** in the plugin's settings if Dora is not found
+  automatically. Leaving it empty looks in `DORA_PATH`, `PATH` and the usual
+  install folders.
+- TypeScript, Yue, Teal and XML builds need the local Dora service at
+  `127.0.0.1:8866`; open Dora first. A Lua-only project needs no build.
+
+## What it adds
+
+- The **Dora Game** project type, with a Lua template and a `.gitignore` that
+  leaves the rest of `.ohmygame/` alone.
+- The official Dora Web runtime in `.ohmygame/build/web`, verified against the
+  installation's `runtime.json` and served by the game panel. By default the
+  pack skips Dora's 46 MB `godot/` runtime: it needs cross-origin isolation,
+  which the game panel's static server does not provide. Turn on **Include
+  Godot runtime** only for a self-hosted build that has those headers.
+- `dora_status`, `dora_build`, `dora_ts_install`, `dora_run`, `dora_stop`,
+  `dora_log`, `dora_docs` and `export_web`, plus **Play in Dora** and **Stop
+  Dora Game**.
+- A Dora Skill that tells the agent to use Dora's real APIs and documentation.
+
+## Graphics and the native engine
+
+The Web build does not use the GPU and works on integrated graphics. Some
+integrated GPUs or drivers crash Dora's default D3D12 Windows build at startup
+with `0xC0000005`; install the official `windows-x64-opengl` package and point
+**Dora executable** at it. Do not change the project's source to work around a
+driver crash.
+
+The plugin never starts or owns the Dora process. **Play in Dora** asks you to
+open Dora; the plugin then uses the local service for builds, runs, logs and
+documentation.
+
+## Limits
+
+- The Web build is static and relative-path: copy `.ohmygame/build/web` to any
+  static host to publish it. OhMyGame's Export/Publish pipeline does not call a
+  plugin's Web build yet.
+- Dora's Web player has no inbound HTTP/WebSocket, no dynamic WebAssembly and
+  no threads. Saves live in IndexedDB under `/user`.
+- `dora_run` returns when Dora accepts the run request; it does not prove that
+  the script loaded. Read `dora_log` for load errors.
+- macOS and Linux are written from Dora's documented layout but are not
+  verified; Windows 11 x64 is the tested platform.
+
+## License
+
+Apache-2.0. Dora SSR and its runtime are not part of this package; see
+[`assets/NOTICE.md`](assets/NOTICE.md).

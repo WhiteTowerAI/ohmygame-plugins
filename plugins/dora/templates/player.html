@@ -1,0 +1,36 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>__DORA_TITLE__</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #stage{position:fixed;inset:0;display:grid;place-items:center}
+  #canvas{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+  #status{position:fixed;left:12px;bottom:10px;color:#9fb4cc;font:13px system-ui;pointer-events:none}
+  #error{position:fixed;inset:0;display:none;padding:32px;color:#ffb4b4;background:#200c0c;
+         font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow:auto}
+</style></head>
+<body>
+<div id="stage"><canvas id="canvas" tabindex="1" width="1280" height="720"></canvas></div>
+<div id="status">loading...</div><pre id="error"></pre>
+<script>
+  var statusBox = document.getElementById("status");
+  var errorBox = document.getElementById("error");
+  window.doraSetState = function (state, message) {
+    document.documentElement.dataset.doraState = String(state || "");
+    statusBox.textContent = state + (message ? ": " + message : "");
+    if (state === "faulted") {
+      errorBox.style.display = "block";
+      errorBox.textContent = "Dora could not start this game:\n" + (message || "unknown error");
+      console.error("[ohmygame-dora] " + errorBox.textContent);
+    }
+  };
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    doraStorageId: "__DORA_STORAGE_ID__",
+    doraReportProgress: function (loaded, total, message) {
+      statusBox.textContent = (message || "loading") + " " + Math.round(loaded / 1048576) + " / " + Math.round(total / 1048576) + " MiB";
+    }
+  };
+  window.Module = Module;
+</script>
+<script src="dora-player-runtime.js"></script>
+</body></html>

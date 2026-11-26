@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "docLanguage": {"type": "string", "enum": ["en", "zh-Hans"]},
+        "search": {
+          "type": "object",
+          "properties": {
+            "pattern": {"type": "string", "minLength": 1},
+            "source": {"type": "string", "enum": ["dora-api", "dora-tutorial", "love-api", "tic80-api"]},
+            "lang": {"type": "string", "enum": ["ts", "tsx", "lua", "yue", "tl", "wa"]},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+          },
+          "required": ["pattern"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["search"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "docLanguage": {"type": "string", "enum": ["en", "zh-Hans"]},
+        "read": {
+          "type": "object",
+          "properties": {
+            "file": {"type": "string", "minLength": 1},
+            "startLine": {"type": "integer", "minimum": 1},
+            "endLine": {"type": "integer", "minimum": -1}
+          },
+          "required": ["file"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["read"],
+      "additionalProperties": false
+    }
+  ]
+}
