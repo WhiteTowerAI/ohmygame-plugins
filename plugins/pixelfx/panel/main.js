@@ -224,7 +224,7 @@ function buildPage() {
     return tab;
   });
   const header = el("header", { className: "wb-header px-panel" }, [
-    el("div", { className: "wb-title-group" }, [
+    el("div", { className: "wb-row" }, [
       el("div", { className: "space-bar" }, [
         el("div", { className: "brand-tag" }, [pixelIcon(), el("span", { textContent: "PIXELFX" })]),
         el(
@@ -237,6 +237,18 @@ function buildPage() {
           }),
         ),
       ]),
+      el("div", { className: "wb-actions" }, [
+        el(
+          "select",
+          { id: "sel-ui-theme", className: "ctrl-select theme-select", ariaLabel: t.theme, title: t.theme },
+          THEMES.map((key) => option(key, t.themes[key])),
+        ),
+        el("select", { id: "sel-category", className: "ctrl-select", ariaLabel: t.category }),
+        el("input", { id: "inp-search", className: "ctrl-input search-input", type: "search", placeholder: t.search, autocomplete: "off", ariaLabel: t.search }),
+        el("button", { type: "button", className: "agent-toggle-btn", id: "btn-toggle-agent", ariaPressed: "false" }, [agentIcon(), el("span", { textContent: t.agent.open })]),
+      ]),
+    ]),
+    el("div", { className: "wb-row" }, [
       el("div", { className: "wb-title-line" }, [
         el("h1", { id: "fx-name" }),
         el("span", { className: "px-badge cat-badge", id: "fx-cat-badge" }),
@@ -249,18 +261,6 @@ function buildPage() {
         ]),
       ]),
       el("nav", { className: "wb-tabs", role: "tablist", ariaLabel: t.title }, viewTabs),
-    ]),
-    el("div", { className: "wb-actions" }, [
-      el("button", { type: "button", className: "agent-toggle-btn", id: "btn-toggle-agent", ariaPressed: "false" }, [agentIcon(), el("span", { textContent: t.agent.open })]),
-      el("div", { className: "quick-filter" }, [
-        el(
-          "select",
-          { id: "sel-ui-theme", className: "ctrl-select theme-select", ariaLabel: t.theme, title: t.theme },
-          THEMES.map((key) => option(key, t.themes[key])),
-        ),
-        el("select", { id: "sel-category", className: "ctrl-select", ariaLabel: t.category }),
-        el("input", { id: "inp-search", className: "ctrl-input search-input", type: "search", placeholder: t.search, autocomplete: "off", ariaLabel: t.search }),
-      ]),
     ]),
   ]);
 
@@ -410,7 +410,11 @@ function buildPage() {
       ]),
     ]),
     el("div", { className: "insp-divider" }),
-    el("div", { className: "insp-section" }, [
+    el("details", { className: "extra-accordion", id: "extra-accordion" }, [
+      el("summary", {}, [el("span", { textContent: t.extraOptions }), el("i", { className: "status-dot", id: "extra-indicator" })]),
+      el("div", { className: "extra-body", id: "extra-body" }),
+    ]),
+    el("div", { className: "insp-section export-section" }, [
       el("div", { className: "sec-title-bar" }, [el("h2", { className: "insp-heading", textContent: t.export })]),
       el("div", { className: "export-row" }, [
         el(
@@ -421,10 +425,6 @@ function buildPage() {
         el("button", { type: "button", className: "primary-btn", id: "btn-export" }),
       ]),
       el("p", { className: "export-hint", id: "export-hint" }),
-    ]),
-    el("details", { className: "extra-accordion", id: "extra-accordion" }, [
-      el("summary", {}, [el("span", { textContent: t.extraOptions }), el("i", { className: "status-dot", id: "extra-indicator" })]),
-      el("div", { className: "extra-body", id: "extra-body" }),
     ]),
   ]);
 
