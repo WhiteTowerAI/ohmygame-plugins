@@ -50,7 +50,7 @@ import {
   // @ts-expect-error The panel is plain JavaScript.
 } from "../plugins/pixelfx/panel/sfx.js";
 // @ts-expect-error The panel is plain JavaScript.
-import { endTurn, readable, reduceTurn, systemPrompt, toolLabel, toolSummary, turnsFromHistory } from "../plugins/pixelfx/panel/agent.js";
+import { readable, systemPrompt, toolLabel, toolSummary } from "../plugins/pixelfx/panel/agent.js";
 import {
   applySettings,
   builtinIdOf,
@@ -657,37 +657,13 @@ describe("pixelfx sound", () => {
 });
 
 describe("pixelfx assistant", () => {
-  it("draws a run's events as one turn of text and tool steps", () => {
-    let turn: { role: string; items: any[] } = { role: "assistant", items: [] };
-    turn = reduceTurn(turn, { type: "text", text: "Making it brighter." });
-    turn = reduceTurn(turn, { type: "tool", id: "1", name: "ohmygame__pixelfx__write_effect", input: { effect: "fire/torch", code: "…" } });
-    assert.equal(turn.items[1].done, false);
-    turn = reduceTurn(turn, { type: "tool.result", id: "1", name: "ohmygame__pixelfx__write_effect", result: '{"errors":["meta.size must be [w, h]"]}', error: true });
-    turn = reduceTurn(turn, { type: "tool", id: "2", name: "show_effect", input: { effect: "fire/torch" } });
-    const stopped = endTurn(turn, { stopped: "user" });
-    assert.deepEqual(stopped.items.map((item: any) => [item.kind, item.done, item.error]), [["text", undefined, undefined], ["tool", true, true], ["tool", true, true]]);
-    assert.equal(stopped.items[2].stopped, true);
-    assert.equal(stopped.stopped, "user");
-    assert.equal(toolLabel(turn.items[1].name, turn.items[1].input), "write_effect · fire/torch");
-    assert.equal(toolSummary(turn.items[1].result), "meta.size must be [w, h]");
+  it("shows a tool step in a few words", () => {
+    assert.equal(toolLabel("ohmygame__pixelfx__write_effect", { effect: "fire/torch", code: "…" }), "write_effect · fire/torch");
+    assert.equal(toolLabel("find_effects", { query: "ice" }), "find_effects · ice");
+    assert.equal(toolSummary('{"errors":["meta.size must be [w, h]"]}'), "meta.size must be [w, h]");
+    assert.equal(toolSummary('{"path":"pixelfx/fx/fire/torch.js"}'), "pixelfx/fx/fire/torch.js");
     assert.equal(readable('{"a":1}'), '{\n  "a": 1\n}');
     assert.equal(readable("Timed out"), "Timed out");
-    // The last reply joins the turn once, whether or not a text event already showed it.
-    assert.equal(endTurn(turn, { text: "Making it brighter." }).items.length, 3);
-    assert.equal(endTurn(turn, { text: "Done." }).items.at(-1).text, "Done.");
-  });
-
-  it("reads the kept conversation back as turns", () => {
-    const turns = turnsFromHistory([
-      { role: "user", text: "Make it blue", at: "1" },
-      { role: "assistant", text: "Writing.", tools: [{ id: "a", name: "write_effect", input: { effect: "fire/torch" }, result: "{}" }], at: "2" },
-      { role: "assistant", text: "Done.", at: "3" },
-      { role: "user", text: "Thanks", images: 1, at: "4" },
-    ]);
-    assert.deepEqual(turns.map((turn: any) => turn.role), ["user", "assistant", "user"]);
-    assert.deepEqual(turns[1].items.map((item: any) => item.kind), ["text", "tool", "text"]);
-    assert.equal(turns[1].items[1].done, true);
-    assert.deepEqual(turnsFromHistory(undefined), []);
   });
 
   it("tells the model what the panel shows, in English", () => {

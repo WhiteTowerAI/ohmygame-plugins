@@ -1507,9 +1507,28 @@ html {
   gap: 8px;
 }
 
-.agent-note {
+.agent-model {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-look {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
   font-size: 11px;
   color: var(--text-muted);
+  cursor: pointer;
+}
+
+.agent-look[hidden] {
+  display: none;
+}
+
+.agent-send {
+  flex: none;
 }
 
 .agent-send.stop {
