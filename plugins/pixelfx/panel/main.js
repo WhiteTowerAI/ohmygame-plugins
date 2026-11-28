@@ -2264,6 +2264,28 @@ function setDrawer(open) {
   void host.request("storage.set", { key: "agent", value: open }).catch(() => {});
 }
 
+/** The model's image limit: a picture bigger than this isn't sent. */
+const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+/** Models read pictures at about this many pixels on the long side, so a bigger one only costs more to send. */
+const PICTURE_SIDE = 1568;
+
+/** A contact sheet of the effect shown, with its preview settings, for a model that reads images; undefined when there's none to send. */
+async function effectPicture() {
+  const fx = state.fx;
+  if (!fx || fx.error || !exportBudget(fx, state.cfg, { contact: true }).ok) return undefined;
+  let sheet = buildContactSheetCanvas(fx, exportConfig());
+  const scale = PICTURE_SIDE / Math.max(sheet.width, sheet.height);
+  if (scale < 1) {
+    const small = el("canvas", { width: Math.round(sheet.width * scale), height: Math.round(sheet.height * scale) });
+    const ctx = small.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sheet, 0, 0, small.width, small.height);
+    sheet = small;
+  }
+  const picture = await canvasToPngBlob(sheet);
+  return picture.size <= MAX_PICTURE_BYTES ? picture : undefined;
+}
+
 drawer = createDrawer({
   host,
   t,
@@ -2271,6 +2293,7 @@ drawer = createDrawer({
   root: $("#agent-drawer"),
   context: contextText,
   target: () => (state.fx ? (state.fx.path ?? state.fx.id) : ""),
+  snapshot: effectPicture,
 });
 drawer.closeButton.addEventListener("click", () => setDrawer(false));
 $("#btn-toggle-agent").addEventListener("click", () => setDrawer(!state.agentOpen));

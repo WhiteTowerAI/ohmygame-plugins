@@ -1,9 +1,10 @@
 // The panel's assistant: the person's model, run by the app with the
-// plugin's own tools (host.assistant), drawn as pixelfx's AI drawer was
-// (gallery/index.html #agent-drawer, MIT, see lib/LICENSE). The app keeps the
-// conversation and its history undoes each change a tool made, so the drawer
-// has no undo of its own. The system prompt, the turns and the tool steps are
-// plain functions, which tests run; createDrawer draws them.
+// plugin's own tools (host.assistant.session keeps the conversation as turns
+// and the model chosen), drawn as pixelfx's AI drawer was
+// (gallery/index.html #agent-drawer, MIT, see lib/LICENSE). The app's history
+// undoes each change a tool made, so the drawer has no undo of its own. The
+// system prompt and the tool steps are plain functions, which tests run;
+// createDrawer draws them.
 
 /** What the assistant is told about its job, with what the panel shows now. */
 export function systemPrompt(context) {
@@ -17,52 +18,12 @@ export function systemPrompt(context) {
     "- An effect is one ES module: `export const meta = { name, desc, tags, size, origin, duration, loop, fps, options }` and `export function draw(p, t, o)` (pure in t) or `export function create(o)` returning { update(dt), draw(p) }. Import from \"../../core/index.js\". Never Math.random() or Date: randomness comes from o.seed. One-shots end empty at t = duration; loops match at both ends.",
     "- Sound: write_sfx writes pixelfx/sfx/<category>/<name>.js, which imports from \"../../sfx-core/index.js\" and exports `variants`, then renders each to a WAV. read_sfx first gives the effect's length and, for an act, its length and when its hits land as it plays; line the attacks up with them. Make about three variants that differ clearly. read_sfx shows the current script and variants.",
     "- make_sfx_with_model costs the person money: use it only when they ask for a model-made sound.",
+    "- A picture with a message is a contact sheet of the effect as the panel plays it now: its frames in order, left to right, then top to bottom. Use it to judge the look.",
     "- Keep answers short: say what you changed and what to try next. Each change can be undone from the app's history.",
     "",
     "The panel now:",
     context,
   ].join("\n");
-}
-
-/**
- * The turns to draw from `host.assistant.history()`: each of the person's
- * messages, and the assistant's steps after it as one turn of text and tool
- * steps.
- */
-export function turnsFromHistory(entries) {
-  const turns = [];
-  for (const entry of Array.isArray(entries) ? entries : []) {
-    if (entry?.role === "user") turns.push({ role: "user", text: String(entry.text ?? ""), images: entry.images });
-    else if (entry?.role === "assistant") {
-      let turn = turns.at(-1);
-      if (turn?.role !== "assistant") turns.push((turn = { role: "assistant", items: [] }));
-      if (entry.text) turn.items.push({ kind: "text", text: String(entry.text) });
-      for (const tool of entry.tools ?? []) turn.items.push({ kind: "tool", id: tool.id, name: tool.name, input: tool.input, result: tool.result, error: !!tool.error, done: true });
-    }
-  }
-  return turns;
-}
-
-/** The assistant's turn after one event of a run, as a new object. */
-export function reduceTurn(turn, event) {
-  const items = [...turn.items];
-  if (event?.type === "text" && event.text) items.push({ kind: "text", text: String(event.text) });
-  else if (event?.type === "tool") items.push({ kind: "tool", id: event.id, name: event.name, input: event.input, done: false });
-  else if (event?.type === "tool.result") {
-    const index = items.findIndex((item) => item.kind === "tool" && item.id === event.id);
-    const step = { kind: "tool", id: event.id, name: event.name, input: index >= 0 ? items[index].input : undefined, result: event.result, error: !!event.error, done: true };
-    if (index >= 0) items[index] = step;
-    else items.push(step);
-  }
-  return { ...turn, items };
-}
-
-/** The turn once its run ends: a reply it didn't already show, and tool steps left waiting marked stopped. */
-export function endTurn(turn, { text, stopped, error } = {}) {
-  const items = turn.items.map((item) => (item.kind === "tool" && !item.done ? { ...item, done: true, error: true, stopped: true } : item));
-  const said = items.filter((item) => item.kind === "text").map((item) => item.text);
-  if (text && !said.includes(text)) items.push({ kind: "text", text });
-  return { ...turn, items, ...(stopped ? { stopped } : {}), ...(error ? { error } : {}) };
 }
 
 /** A tool step in a few words: the tool, and the effect or format it's about. */
@@ -104,9 +65,10 @@ export function readable(result) {
 /**
  * Draws the assistant in `root`. `context()` gives what the panel shows now,
  * in English; `target()` the effect's id for the drawer's head;
- * `canRun()` whether a run may start.
+ * `snapshot()` a picture of the effect for a model that reads images, or
+ * undefined.
  */
-export function createDrawer({ host, t, el, root, context, target, onBusy = () => {} }) {
+export function createDrawer({ host, t, el, root, context, target, snapshot = async () => undefined, onBusy = () => {} }) {
   const head = el("div", { className: "agent-head" }, [
     el("div", { className: "agent-title" }, [el("h3", { textContent: t.agent.title }), el("div", { className: "agent-sub" })]),
     el("div", { className: "agent-head-actions" }, [
@@ -126,19 +88,18 @@ export function createDrawer({ host, t, el, root, context, target, onBusy = () =
   const list = el("div", { className: "agent-msgs px-sunken", role: "log", ariaLive: "polite" });
   const input = el("textarea", { className: "ctrl-input px-sunken agent-input", rows: 3, placeholder: t.agent.placeholder, ariaLabel: t.agent.placeholder });
   const send = el("button", { type: "submit", className: "primary-btn agent-send", textContent: t.agent.send });
-  const form = el("form", { className: "agent-input-bar" }, [input, el("div", { className: "agent-input-foot" }, [el("span", { className: "agent-note", textContent: t.agent.undoNote }), send])]);
+  const model = el("select", { className: "ctrl-select agent-model", ariaLabel: t.agent.model });
+  const look = el("input", { type: "checkbox", checked: true });
+  const lookLabel = el("label", { className: "agent-look", title: t.agent.lookHint }, [look, el("span", { textContent: t.agent.look })]);
+  // The model and the picture beside Send, so choosing them adds no row.
+  const form = el("form", { className: "agent-input-bar" }, [input, el("div", { className: "agent-input-foot" }, [model, lookLabel, send])]);
   root.replaceChildren(head, chips, list, form);
 
-  let turns = [];
-  let live;
-  let running;
-  let unavailable = "";
-  let loaded = false;
-  // Reading the conversation, once at a time; a conversation that can't be read can still be cleared.
-  let loading;
-  let unreadable = false;
-  // No model was set up when it last looked; it looks again each time the drawer opens.
-  let noModel = false;
+  const chat = host.assistant?.session ? host.assistant.session({ system: () => systemPrompt(context()), maxTokens: 8192 }) : undefined;
+  // Whether the drawer has opened, so the conversation is read only once it's wanted.
+  let started = false;
+  // A message being made ready, its picture drawn, before the session takes it: nothing else starts meanwhile.
+  let preparing = false;
 
   const updateTarget = () => {
     const sub = $(".agent-sub");
@@ -170,121 +131,111 @@ export function createDrawer({ host, t, el, root, context, target, onBusy = () =
     return msg;
   }
 
-  function draw() {
-    updateTarget();
-    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-    const nodes = turns.map((turn) => drawTurn(turn));
-    if (live) nodes.push(drawTurn(live, true));
-    if (!nodes.length) nodes.push(el("div", { className: "agent-msg assistant hint", textContent: unavailable || (loaded ? t.agent.empty : t.agent.loading) }));
-    else if (unavailable) nodes.push(el("div", { className: "agent-msg assistant hint", textContent: unavailable }));
-    list.replaceChildren(...nodes);
-    if (atBottom || live) list.scrollTop = list.scrollHeight;
-    const blocked = !!unavailable || !loaded;
-    send.textContent = running ? t.agent.stop : t.agent.send;
-    send.classList.toggle("stop", !!running);
-    send.disabled = blocked && !running;
-    input.disabled = blocked;
-    for (const chip of chips.children) chip.disabled = blocked || !!running;
-    $(".agent-new").disabled = !!running || !(unreadable || (loaded && !unavailable && turns.length));
+  /** The models to choose from: the default first, named after the model it is now. */
+  function drawModels(state) {
+    const fallback = state.models.find((item) => item.default) ?? state.models[0];
+    const options = [
+      el("option", { value: "", textContent: fallback ? t.agent.defaultModel(fallback.name) : t.agent.defaultModel("") }),
+      ...state.models.map((item) => el("option", { value: JSON.stringify([item.provider, item.id]), textContent: item.name })),
+    ];
+    const value = state.model ? JSON.stringify([state.model.provider, state.model.id]) : "";
+    const same = model.options.length === options.length && [...model.options].every((option, index) => option.value === options[index].value && option.textContent === options[index].textContent);
+    if (!same) model.replaceChildren(...options);
+    model.value = value;
   }
 
-  async function load() {
-    try {
-      const models = host.models ? await host.models.list() : [];
-      noModel = !models.length;
-      if (noModel) {
-        unavailable = t.agent.noModel;
-        loaded = true;
-        return draw();
-      }
-      turns = turnsFromHistory(await host.assistant.history());
-      unavailable = "";
-      unreadable = false;
-    } catch (error) {
-      unavailable = t.agent.unavailable(error instanceof Error ? error.message : String(error));
-      unreadable = true;
-    }
-    loaded = true;
-    draw();
+  function draw() {
+    updateTarget();
+    const state = chat?.state;
+    const status = state?.status ?? "error";
+    const running = status === "running";
+    const notice =
+      !chat ? t.agent.unavailable(t.agent.tooOld)
+      : status === "no-model" ? t.agent.noModel
+      : status === "error" ? t.agent.unavailable(state.error)
+      : status === "loading" ? t.agent.loading
+      : "";
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    const nodes = (state?.turns ?? []).map((turn) => drawTurn(turn));
+    if (state?.live) nodes.push(drawTurn(state.live, true));
+    if (!nodes.length) nodes.push(el("div", { className: "agent-msg assistant hint", textContent: notice || `${t.agent.empty} ${t.agent.undoNote}` }));
+    else if (notice && status !== "loading") nodes.push(el("div", { className: "agent-msg assistant hint", textContent: notice }));
+    // A clear that failed leaves the conversation as it was, and says so.
+    if (state?.error && status === "ready") nodes.push(el("div", { className: "agent-msg assistant hint", textContent: t.agent.unavailable(state.error) }));
+    list.replaceChildren(...nodes);
+    if (atBottom || running) list.scrollTop = list.scrollHeight;
+    const ready = status === "ready" && !preparing;
+    send.textContent = running ? t.agent.stop : t.agent.send;
+    send.classList.toggle("stop", running);
+    send.disabled = !ready && !running;
+    input.disabled = !ready && !running;
+    for (const chip of chips.children) chip.disabled = !ready;
+    $(".agent-new").disabled = !state?.canClear || preparing;
+    if (state) drawModels(state);
+    model.disabled = !state?.models.length || running || preparing;
+    lookLabel.hidden = !state?.using?.images;
   }
 
   async function run(text) {
-    const said = text.trim();
-    if (!said || running || unavailable || !loaded) return;
+    if (!chat || preparing || chat.state.status !== "ready" || !text.trim()) return;
     input.value = "";
-    turns.push({ role: "user", text: said });
-    live = { role: "assistant", items: [] };
-    const controller = new AbortController();
-    running = controller;
+    preparing = true;
     onBusy(true);
     draw();
     try {
-      const result = await host.assistant.run({ text: said, system: systemPrompt(context()), maxTokens: 8192 }, { signal: controller.signal, onEvent: (event) => {
-        live = reduceTurn(live, event);
-        draw();
-      } });
-      live = endTurn(live, { text: result.text, stopped: result.stopped });
-    } catch (error) {
-      live = controller.signal.aborted ? endTurn(live, { stopped: "user" }) : endTurn(live, { error: error instanceof Error ? error.message : String(error) });
+      // A model that reads images sees the effect as it plays now, unless the person turned that off.
+      const picture = chat.state.using?.images && look.checked ? await snapshot().catch(() => undefined) : undefined;
+      preparing = false;
+      await chat.send(text, picture ? { images: [{ data: picture }] } : {});
     } finally {
-      turns.push(live);
-      live = undefined;
-      running = undefined;
+      preparing = false;
       onBusy(false);
       draw();
     }
   }
 
+  chat?.subscribe(draw);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (running) running.abort();
+    if (chat?.state.status === "running") chat.stop();
     else void run(input.value);
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      if (!running) void run(input.value);
+      if (chat?.state.status !== "running") void run(input.value);
     }
   });
   chips.addEventListener("click", (event) => {
     const chip = event.target.closest(".q-chip");
     if (chip && !chip.disabled) void run(chip.dataset.prompt);
   });
-  $(".agent-new").addEventListener("click", async () => {
-    if (running) return;
-    try {
-      await host.assistant.clear();
-      turns = [];
-      // Read again, so a conversation that couldn't be read before starts afresh.
-      if (unreadable) {
-        loaded = false;
-        loading = load();
-      }
-    } catch (error) {
-      unavailable = t.agent.unavailable(error instanceof Error ? error.message : String(error));
-      // New chat stays there to try again.
-      unreadable = true;
-    }
-    draw();
+  model.addEventListener("change", () => {
+    const value = model.value ? JSON.parse(model.value) : undefined;
+    void chat?.setModel(value ? { provider: value[0], id: value[1] } : undefined).catch(() => draw());
   });
+  $(".agent-new").addEventListener("click", () => void chat?.clear());
 
   return {
     closeButton: $(".agent-close"),
-    /** Reads the conversation the first time the drawer opens. */
+    /** Reads the conversation the first time the drawer opens, and looks for a model again while there was none. */
     open() {
-      if (!loading || (noModel && loaded)) loading = load();
+      const status = chat?.state.status;
+      if (chat && (!started || status === "no-model" || status === "error")) void chat.load();
+      started = true;
       draw();
       input.focus();
     },
     refresh: updateTarget,
-    /** Puts `text` in the box for the person to send or change. */
+    /** Puts `text` in the box for the person to send or change; while it loads, the box keeps it for then. */
     prefill(text) {
-      if (running || (loaded && unavailable)) return;
+      const status = chat?.state.status;
+      if (!chat || status === "running" || status === "no-model" || status === "error" || preparing) return;
       input.value = text;
       input.focus();
     },
     get running() {
-      return !!running;
+      return chat?.state.status === "running";
     },
   };
 }
