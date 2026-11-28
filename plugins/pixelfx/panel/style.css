@@ -1570,5 +1570,11 @@ html {
     position: fixed;
     inset: 8px;
     z-index: 20;
+    overflow-y: auto;
+  }
+  /* 助手盖住面板时，下面的页面不跟着滚动 */
+  html:has(.wb-body.with-agent),
+  html:has(.wb-body.with-agent) body {
+    overflow: hidden;
   }
 }
