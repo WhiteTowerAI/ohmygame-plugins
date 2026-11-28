@@ -98,6 +98,8 @@ export function createDrawer({ host, t, el, root, context, target, snapshot = as
   const chat = host.assistant?.session ? host.assistant.session({ system: () => systemPrompt(context()), maxTokens: 8192 }) : undefined;
   // Whether the drawer has opened, so the conversation is read only once it's wanted.
   let started = false;
+  // A message being made ready, its picture drawn, before the session takes it: nothing else starts meanwhile.
+  let preparing = false;
 
   const updateTarget = () => {
     const sub = $(".agent-sub");
@@ -162,28 +164,33 @@ export function createDrawer({ host, t, el, root, context, target, snapshot = as
     if (state?.error && status === "ready") nodes.push(el("div", { className: "agent-msg assistant hint", textContent: t.agent.unavailable(state.error) }));
     list.replaceChildren(...nodes);
     if (atBottom || running) list.scrollTop = list.scrollHeight;
-    const ready = status === "ready";
+    const ready = status === "ready" && !preparing;
     send.textContent = running ? t.agent.stop : t.agent.send;
     send.classList.toggle("stop", running);
     send.disabled = !ready && !running;
     input.disabled = !ready && !running;
     for (const chip of chips.children) chip.disabled = !ready;
-    $(".agent-new").disabled = !state?.canClear;
+    $(".agent-new").disabled = !state?.canClear || preparing;
     if (state) drawModels(state);
-    model.disabled = !state?.models.length || running;
+    model.disabled = !state?.models.length || running || preparing;
     lookLabel.hidden = !state?.using?.images;
   }
 
   async function run(text) {
-    if (!chat || chat.state.status !== "ready" || !text.trim()) return;
+    if (!chat || preparing || chat.state.status !== "ready" || !text.trim()) return;
     input.value = "";
+    preparing = true;
     onBusy(true);
+    draw();
     try {
       // A model that reads images sees the effect as it plays now, unless the person turned that off.
       const picture = chat.state.using?.images && look.checked ? await snapshot().catch(() => undefined) : undefined;
+      preparing = false;
       await chat.send(text, picture ? { images: [{ data: picture }] } : {});
     } finally {
+      preparing = false;
       onBusy(false);
+      draw();
     }
   }
 
@@ -220,9 +227,10 @@ export function createDrawer({ host, t, el, root, context, target, snapshot = as
       input.focus();
     },
     refresh: updateTarget,
-    /** Puts `text` in the box for the person to send or change. */
+    /** Puts `text` in the box for the person to send or change; while it loads, the box keeps it for then. */
     prefill(text) {
-      if (chat?.state.status === "running" || (started && chat?.state.status !== "ready")) return;
+      const status = chat?.state.status;
+      if (!chat || status === "running" || status === "no-model" || status === "error" || preparing) return;
       input.value = text;
       input.focus();
     },
