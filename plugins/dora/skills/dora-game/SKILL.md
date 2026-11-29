@@ -13,8 +13,16 @@ folders such as `Image/`, `Audio/`, `Font/`, `Shader/` and `Script/`.
 
 Start with `dora_status`. It reports the Dora executable, its version and
 backend, the Web runtime, and whether the local service answers. If Dora is
-missing, ask the person to install Dora SSR 1.10.2 or later, or to set **Dora
-executable** in the plugin's settings.
+missing, run `dora_locate`. It checks a remembered path, PATH, common install
+folders, Windows Start Menu shortcuts, `App Paths` and the uninstall registry, and
+lists copies in `~/Downloads` or the Desktop. Pick a candidate with `version`
+and `webRuntime`, then call it again with `{ "path": "...", "apply": true }`.
+Applying asks the person first; it fails with `DORA_LOCATE_SETTING_WINS` while
+the **Dora executable** setting is set, because that setting wins. Pass
+`{ "forget": true }` to drop a remembered path. If it finds nothing, search the
+computer yourself for `Dora.exe` or `Dora.app` and pass that path to
+`dora_locate`; ask the person to install Dora SSR 1.10.2 only when neither
+works. Never pass a program from inside the project, and never a network share.
 
 Use `dora_docs` before guessing an API. It searches or reads the documentation
 of the installed Dora through the local service.

@@ -31,7 +31,7 @@ export function errorMessage(cause) {
 }
 
 function variable(env, name) {
-  const key = Object.keys(env).find((candidate) => candidate.toUpperCase() === name);
+  const key = Object.keys(env).find((candidate) => candidate.toUpperCase() === name.toUpperCase());
   return key ? env[key] : undefined;
 }
 
@@ -57,39 +57,209 @@ function configuredCandidates(setting, platform) {
   return [...new Set(candidates)];
 }
 
-/** Folders Dora's official packages use when no setting points at it. */
+/** A path on this computer. Network (UNC) and device paths are never touched. */
+export function isLocalPath(value, platform = process.platform) {
+  return typeof value === "string" && value !== "" && !(platform === "win32" ? /^[\\/]{2}/.test(value) : value.startsWith("//"));
+}
+
+/**
+ * Where Dora may be. `install` folders are where official packages put it and
+ * are used automatically; `nearby` ones only feed `dora_locate`, so a copy
+ * someone dropped on the Desktop is never run without being chosen first.
+ */
 function usualFolders(env, home, platform) {
-  if (platform === "darwin") {
-    return [path.join(home, "Applications"), "/Applications"];
-  }
-  if (platform !== "win32") return [];
+  if (platform === "darwin") return {
+    install: [path.join(home, "Applications"), "/Applications"],
+    nearby: [path.join(home, "Downloads"), path.join(home, "Desktop")],
+  };
+  if (platform !== "win32") return {
+    install: [path.join(home, "Applications"), "/opt/Dora", "/usr/local/Dora"],
+    nearby: [path.join(home, "Downloads"), path.join(home, "Desktop")],
+  };
   const local = variable(env, "LOCALAPPDATA");
   const programs = variable(env, "PROGRAMFILES");
   const programsX86 = variable(env, "PROGRAMFILES(X86)");
-  return [
-    ...(local ? [path.join(local, "Programs", "Dora"), path.join(local, "Programs", "Dora SSR")] : []),
-    ...(programs ? [path.join(programs, "Dora"), path.join(programs, "Dora SSR")] : []),
-    ...(programsX86 ? [path.join(programsX86, "Dora")] : []),
-  ];
+  const profile = variable(env, "USERPROFILE");
+  // Not %PROGRAMDATA%: every local user can write there, so a copy planted by
+  // one account would run as another.
+  return {
+    install: [
+      ...(local ? [path.join(local, "Programs", "Dora"), path.join(local, "Programs", "Dora SSR"), path.join(local, "Dora")] : []),
+      ...(programs ? [path.join(programs, "Dora"), path.join(programs, "Dora SSR")] : []),
+      ...(programsX86 ? [path.join(programsX86, "Dora")] : []),
+    ],
+    nearby: [
+      ...(profile ? [path.join(profile, "Dora")] : []),
+      ...(home ? [path.join(home, "Desktop", "Dora"), path.join(home, "Downloads", "Dora")] : []),
+    ],
+  };
 }
 
-function candidates(setting, { platform, env, home }) {
+/**
+ * Candidate executables in priority order, tagged with origin and whether to
+ * run it unasked. `discover` keeps listing after DORA_PATH, which `findDora`
+ * treats as final, so a stale DORA_PATH cannot hide every other copy.
+ */
+function candidates(setting, { platform, env, home, saved }, { discover = false } = {}) {
   const configured = configuredCandidates(setting, platform);
-  const doraPath = variable(env, "DORA_PATH");
   // A configured path (including DORA_PATH) is authoritative. Falling through
   // to another installed copy would hide a typo in the setting.
-  if (configured) return configured;
-  if (typeof doraPath === "string" && doraPath.trim()) return configuredCandidates(doraPath, platform);
+  if (configured) return configured.map((value) => ({ value, source: "setting", authoritative: true, trusted: true }));
+  const doraPath = variable(env, "DORA_PATH");
+  const fromDoraPath = typeof doraPath === "string" && doraPath.trim() ? configuredCandidates(doraPath, platform) : [];
+  if (fromDoraPath.length && !discover) {
+    return fromDoraPath.map((value) => ({ value, source: "DORA_PATH", authoritative: true, trusted: true }));
+  }
 
   const found = [];
-  const folders = [
-    ...(variable(env, "PATH") ?? "").split(path.delimiter).filter(Boolean),
-    ...usualFolders(env, home, platform),
-  ];
-  for (const folder of folders) {
-    found.push(...executableCandidates(folder, platform));
+  const add = (values, source, trusted) => {
+    for (const value of values) found.push({ value, source, trusted });
+  };
+  add(fromDoraPath, "DORA_PATH", true);
+  if (typeof saved === "string" && saved.trim()) add([saved.trim()], "saved", true);
+  const folders = usualFolders(env, home, platform);
+  const pathFolders = (variable(env, "PATH") ?? "").split(path.delimiter).filter((folder) => folder && isLocalPath(folder, platform));
+  add(pathFolders.flatMap((folder) => executableCandidates(folder, platform)), "PATH", true);
+  add(folders.install.flatMap((folder) => executableCandidates(folder, platform)), "install", true);
+  add(folders.nearby.flatMap((folder) => executableCandidates(folder, platform)), "nearby", false);
+  const seen = new Set();
+  return found.filter(({ value }) => {
+    const key = platform === "win32" ? value.toLowerCase() : value;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Runs a fixed helper and returns bounded output. Never pass user input here. */
+function capture(file, args, timeoutMs) {
+  return new Promise((resolve) => {
+    let output = "";
+    let child;
+    try {
+      child = spawn(file, args, { cwd: os.tmpdir(), windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      resolve("");
+      return;
+    }
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout.on("data", (chunk) => {
+      if (output.length < 64 * 1024) output += chunk.toString("utf8");
+    });
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve("");
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      resolve(output);
+    });
+  });
+}
+
+const WINDOWS_LOCATOR = String.raw`
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$ErrorActionPreference='SilentlyContinue'
+$shell=New-Object -ComObject WScript.Shell
+$roots=@("$env:APPDATA\Microsoft\Windows\Start Menu\Programs","$env:ProgramData\Microsoft\Windows\Start Menu\Programs")
+Get-ChildItem -LiteralPath $roots -Recurse -Filter *.lnk -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -match 'Dora' } |
+  ForEach-Object { $shell.CreateShortcut($_.FullName).TargetPath }
+foreach($key in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\Dora.exe','HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\Dora.exe','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\Dora.exe')){
+  $item=Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+  if($item.'(default)'){$item.'(default)'}
+}
+Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+  Where-Object { $_.DisplayName -match 'Dora SSR' } |
+  ForEach-Object { if($_.InstallLocation){Join-Path $_.InstallLocation 'Dora.exe'}; if($_.DisplayIcon){$_.DisplayIcon -replace ',\d+$',''} }
+`;
+
+let systemCache;
+const SYSTEM_CACHE_MS = 60_000;
+
+/** Only real Dora executables survive: an uninstaller icon must never match. */
+export function parseLocatorOutput(output) {
+  const values = output.split(/\r?\n/)
+    .map((line) => line.trim().replace(/^"|"$/g, ""))
+    .filter((line) => /(^|[\\/])dora(\.exe)?$/i.test(line));
+  return [...new Set(values)];
+}
+
+/**
+ * Installed copies that need a shortcut or registry lookup; cached for a
+ * minute. Only the real Windows PowerShell is spawned, and only from an
+ * absolute local SystemRoot, so a planted `powershell.exe` cannot be used.
+ */
+export function powershellPath(env) {
+  const root = variable(env, "SystemRoot") ?? variable(env, "windir");
+  return typeof root === "string" && /^[a-z]:[\\/]/i.test(root)
+    ? path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    : undefined;
+}
+
+async function systemCandidates({ platform, env, home }) {
+  if (platform !== "win32") return [];
+  const file = powershellPath(env);
+  if (!file) return [];
+  if (!(await isFile(file))) return [];
+  const key = [platform, variable(env, "APPDATA"), variable(env, "PROGRAMDATA"), home].join("|");
+  if (systemCache?.key === key && Date.now() - systemCache.at < SYSTEM_CACHE_MS) return systemCache.values;
+  const values = parseLocatorOutput(await capture(file, ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_LOCATOR], 6_000));
+  systemCache = { key, at: Date.now(), values };
+  return values;
+}
+
+/** Where Dora's Web runtime may live for this executable. */
+export function webPlayerCandidates(executable) {
+  const root = path.dirname(executable);
+  return path.basename(root) === "MacOS"
+    ? [path.join(root, "..", "Resources", "www", "web-player"), path.join(root, "www", "web-player")]
+    : [path.join(root, "www", "web-player")];
+}
+
+const isFolder = (folder) => stat(folder).then((value) => value.isDirectory()).catch(() => false);
+const isFile = (file) => stat(file).then((value) => value.isFile()).catch(() => false);
+
+/** One existing file with its distribution metadata, or null. */
+async function inspectExecutable({ value: candidate, source }, platform) {
+  if (!isLocalPath(candidate, platform)) return null;
+  try {
+    if (!(await stat(candidate)).isFile()) return null;
+  } catch {
+    return null;
   }
-  return found;
+  const executable = await realpath(candidate).catch(() => candidate);
+  const distribution = await readDistribution(executable);
+  return {
+    executable,
+    source,
+    version: distribution.version,
+    backend: distribution.backend,
+    architecture: distribution.architecture,
+    webRuntime: (await Promise.all(webPlayerCandidates(executable).map(isFolder))).includes(true),
+    problems: distribution.problem ? [{ code: distribution.problem, message: "DoraDistribution.json is missing or unreadable; use an official Dora package to show its version and backend." }] : [],
+  };
+}
+
+async function inspectAll(entries, resolved, { system = false } = {}) {
+  const values = [];
+  for (const entry of entries) {
+    const found = await inspectExecutable(entry, resolved.platform);
+    if (found) values.push(found);
+  }
+  if (system) {
+    for (const candidate of await systemCandidates(resolved)) {
+      const found = await inspectExecutable({ value: candidate, source: "system", trusted: true }, resolved.platform);
+      if (found) values.push(found);
+    }
+  }
+  const seen = new Set();
+  return values.filter((found) => {
+    const key = resolved.platform === "win32" ? found.executable.toLowerCase() : found.executable;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Reads the version and backend from DoraDistribution.json; absence is not fatal. */
@@ -102,7 +272,10 @@ export async function readDistribution(executable) {
   }
   for (const folder of folders) {
     try {
-      const value = JSON.parse(await readFile(path.join(folder, "DoraDistribution.json"), "utf8"));
+      const file = path.join(folder, "DoraDistribution.json");
+      const info = await stat(file).catch(() => null);
+      if (!info || info.size === 0 || info.size > 64 * 1024) continue;
+      const value = JSON.parse(await readFile(file, "utf8"));
       return {
         version: typeof value.version === "string" ? value.version : null,
         backend: typeof value.backend === "string" ? value.backend : null,
@@ -115,37 +288,41 @@ export async function readDistribution(executable) {
   return missing;
 }
 
-/**
- * The first Dora that exists, from the setting, then DORA_PATH, PATH and the
- * usual install folders. `options` replaces the platform, environment and home
- * so tests need no installation. Never trust `/status.assetPath`: any local
- * process can answer on the loopback port.
- */
-export async function findDora(setting, options = {}) {
-  const resolved = {
+function resolvedOptions(options) {
+  return {
     platform: options.platform ?? process.platform,
     env: options.env ?? process.env,
     home: options.home ?? os.homedir(),
+    saved: options.saved,
+    system: options.system !== false,
   };
-  for (const candidate of candidates(setting, resolved)) {
-    if (typeof candidate !== "string" || !candidate) continue;
-    let executable;
-    try {
-      if (!(await stat(candidate)).isFile()) continue;
-      executable = await realpath(candidate).catch(() => candidate);
-    } catch {
-      continue;
-    }
-    const distribution = await readDistribution(executable);
-    return {
-      executable,
-      version: distribution.version,
-      backend: distribution.backend,
-      architecture: distribution.architecture,
-      problems: distribution.problem ? [{ code: distribution.problem, message: "DoraDistribution.json is missing or unreadable; use an official Dora package to show its version and backend." }] : [],
-    };
-  }
-  return null;
+}
+
+/**
+ * The first Dora that exists, from the setting, DORA_PATH, a path a previous
+ * locate saved, PATH, the usual install folders, then Windows shortcut and
+ * registry entries. A version beats a bare executable, and `nearby` folders
+ * are left to `dora_locate`. `options` replaces the platform, environment and
+ * home so tests need no installation. Never trust `/status.assetPath`: any
+ * local process can answer on the loopback port.
+ */
+const best = (values) => values.find((found) => found.version) ?? values[0] ?? null;
+
+export async function findDora(setting, options = {}) {
+  const resolved = resolvedOptions(options);
+  const entries = candidates(setting, resolved);
+  // A configured path fails closed: a typo must not silently run another copy.
+  if (entries.some((entry) => entry.authoritative)) return best(await inspectAll(entries, resolved));
+  const trusted = entries.filter((entry) => entry.trusted);
+  const found = await inspectAll(trusted, resolved);
+  if (!resolved.system || found.some((item) => item.version)) return best(found);
+  return best(await inspectAll(trusted, resolved, { system: true }));
+}
+
+/** Every Dora this search can see, for `dora_locate`. */
+export async function discoverDora(options = {}) {
+  const resolved = resolvedOptions(options);
+  return inspectAll(candidates("", resolved, { discover: true }), resolved, { system: resolved.system });
 }
 
 export function normalizeProjectPath(folder, platform = process.platform) {

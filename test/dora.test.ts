@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { Check, Errors } from "typebox/value";
 // @ts-expect-error The plugin's native code is plain JavaScript.
-import { activate } from "../plugins/dora/native/index.mjs";
+import { activate, beforeCall } from "../plugins/dora/native/index.mjs";
 // @ts-expect-error The plugin's native code is plain JavaScript.
-import { DORA_URL, MAX_RESPONSE_BYTES, clearServiceCache, findDora, normalizeProjectPath, postJson, readDistribution, readServiceStatus, runCli, sameProject, serviceVersionDiffers } from "../plugins/dora/native/dora.mjs";
+import { DORA_URL, MAX_RESPONSE_BYTES, clearServiceCache, discoverDora, findDora, isLocalPath, normalizeProjectPath, parseLocatorOutput, postJson, powershellPath, readDistribution, readServiceStatus, runCli, sameProject, serviceVersionDiffers } from "../plugins/dora/native/dora.mjs";
 // @ts-expect-error The plugin's native code is plain JavaScript.
 import { assertNoLinks, assertNoProjectLinks, assetUrl, buildManifest, collectProjectFiles, packWeb, publish, renderPlayer, safeRelativePath, selfCheck, storageId } from "../plugins/dora/native/pack.mjs";
 // @ts-expect-error The plugin's native code is plain JavaScript.
@@ -161,7 +161,7 @@ describe("Dora discovery and service", () => {
     const found = await findDora(path.join(bare, "Dora.exe"), { platform: "win32", env: {}, home: root });
     assert.equal(found?.version, null);
     assert.equal(found?.problems?.[0]?.code, "DORA_VERSION_UNKNOWN");
-    assert.equal(await findDora("", { platform: "win32", env: { PATH: "" }, home: root }), null);
+    assert.equal(await findDora("", { platform: "win32", env: { PATH: "" }, home: root, system: false }), null);
     assert.equal((await findDora(path.dirname(first.executable), { platform: "win32", env: {}, home: root }))?.executable, first.executable);
     assert.equal(await findDora(path.join(root, "missing", "Dora.exe"), { platform: "win32", env: { DORA_PATH: second.executable, PATH: path.dirname(second.executable) }, home: root }), null);
   });
@@ -188,10 +188,89 @@ describe("Dora discovery and service", () => {
     assert.equal(found?.version, "1.10.2");
   });
 
+  it("uses a saved discovery path and lets dora_locate apply and forget one", async () => {
+    const root = await temp();
+    const fake = await fakeDora(path.join(root, "install"));
+    const executable = await realpath(fake.executable);
+    assert.equal((await findDora("", { platform: "win32", env: { PATH: "" }, home: root, saved: fake.executable, system: false }))?.executable, executable);
+    globalThis.fetch = (async (url: string) => new URL(url).pathname === "/status" ? new Response(JSON.stringify({ version: "1.10.2.12", running: { running: false } })) : new Response("{}")) as typeof fetch;
+    const { tools, call } = activatePlugin(path.join(root, "game"), root, "");
+    const doraPath = process.env.DORA_PATH;
+    process.env.DORA_PATH = "";
+    try {
+      const result = await tools.get("dora_locate")!({ path: fake.executable, apply: true }, call);
+      valid("locate-output", result);
+      assert.equal(JSON.parse(await readFile(path.join(root, "data", "dora-path.json"), "utf8")).executable, executable);
+      const status = await tools.get("dora_status")!({}, call) as { executable: string; source: string };
+      assert.equal(status.executable, executable);
+      assert.equal(status.source, "saved");
+      await tools.get("dora_locate")!({ forget: true }, call);
+      await assert.rejects(stat(path.join(root, "data", "dora-path.json")));
+    } finally {
+      if (doraPath === undefined) delete process.env.DORA_PATH;
+      else process.env.DORA_PATH = doraPath;
+    }
+  });
+
+  it("lists dropped copies without running them, and never touches a network path", async () => {
+    const root = await temp();
+    const home = path.join(root, "home");
+    const dropped = path.join(home, "Desktop", "Dora");
+    await mkdir(dropped, { recursive: true });
+    await writeFile(path.join(dropped, "Dora.exe"), "x");
+    await writeFile(path.join(dropped, "DoraDistribution.json"), JSON.stringify({ version: "1.10.2", backend: "wgl", architecture: "x64" }));
+    const options = { platform: "win32", env: { PATH: "", USERPROFILE: home }, home, system: false };
+    assert.equal(await findDora("", options), null);
+    const listed = await discoverDora(options);
+    assert.deepEqual(listed.map((found: { executable: string; source: string }) => [found.executable, found.source]), [[path.join(dropped, "Dora.exe"), "nearby"]]);
+    const stale = await discoverDora({ ...options, env: { ...options.env, DORA_PATH: path.join(root, "missing", "Dora.exe") } });
+    assert.deepEqual(stale.map((found: { source: string }) => found.source), ["nearby"]);
+    assert.equal((await findDora("", { ...options, env: { PATH: dropped, USERPROFILE: "" } }))?.source, "PATH");
+    assert.equal((await findDora(path.join(dropped, "Dora.exe"), options))?.source, "setting");
+    assert.equal(await findDora("\\\\server\\share\\Dora.exe", options), null);
+    assert.equal(isLocalPath("\\\\server\\share", "win32"), false);
+    assert.equal(isLocalPath("D:\\Tools\\Dora.exe", "win32"), true);
+  });
+
+  it("rejects a project-local Dora, a network path and a setting override", async () => {
+    const root = await temp();
+    const project = path.join(root, "game");
+    const inside = await fakeDora(project);
+    const { tools, call } = activatePlugin(project, root, "");
+    globalThis.fetch = (async () => new Response("{}")) as typeof fetch;
+    await assert.rejects(tools.get("dora_locate")!({ path: inside.executable, apply: true }, call), /inside this project/);
+    const tricky = await fakeDora(path.join(project, "..payload"));
+    await assert.rejects(tools.get("dora_locate")!({ path: tricky.executable }, call), /inside this project/);
+    await assert.rejects(tools.get("dora_locate")!({ path: "\\\\server\\share\\Dora.exe" }, call), /DORA_LOCATE_INVALID/);
+    await assert.rejects(tools.get("dora_locate")!({ apply: true }, call), /path is required/);
+    await mkdir(path.join(root, "data"), { recursive: true });
+    await writeFile(path.join(root, "data", "dora-path.json"), JSON.stringify({ executable: inside.executable }));
+    assert.notEqual((await tools.get("dora_status")!({}, call) as { executable: string | null }).executable, await realpath(inside.executable));
+    const configured = activatePlugin(root, root, inside.executable);
+    await assert.rejects(configured.tools.get("dora_locate")!({ path: inside.executable, apply: true }, configured.call), /DORA_LOCATE_SETTING_WINS/);
+  });
+
+  it("keeps only Dora executables from shortcut and registry output, and asks before applying", () => {
+    const output = '"D:\\Tools\\Dora.exe"\r\nC:\\Games\\Dora\\unins000.exe\r\nC:\\Program Files\\Dora SSR\\Dora.exe\r\nD:\\Tools\\Dora.exe\r\n';
+    assert.deepEqual(parseLocatorOutput(output), ["D:\\Tools\\Dora.exe", "C:\\Program Files\\Dora SSR\\Dora.exe"]);
+    assert.equal(powershellPath({ SystemRoot: "C:\\Windows" }), path.join("C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
+    assert.equal(powershellPath({ WINDIR: "c:/windows" }), path.join("c:/windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
+    assert.equal(powershellPath({ SystemRoot: "\\\\server\\share" }), undefined);
+    assert.equal(powershellPath({}), undefined);
+    const locate = "ohmygame__dora__dora_locate";
+    assert.equal(beforeCall({ tool: locate, args: { path: "D:/Dora/Dora.exe" } }).decision, "allow");
+    const asked = beforeCall({ tool: locate, args: { path: "D:/Dora/Dora.exe", apply: true } });
+    assert.equal(asked.decision, "ask");
+    assert.match(asked.reason, /Dora\.exe/);
+    assert.equal(beforeCall({ tool: "ohmygame__dora__dora_build", args: { apply: true } }).decision, "allow");
+  });
+
   it("reads distribution metadata and treats a broken file as unknown", async () => {
     const root = await temp();
     const good = await fakeDora(root, "1.10.2", "d3d12");
     assert.deepEqual(await readDistribution(good.executable), { version: "1.10.2", backend: "d3d12", architecture: "x64" });
+    await writeFile(path.join(path.dirname(good.executable), "DoraDistribution.json"), `{"version":"${"0".repeat(70 * 1024)}"}`);
+    assert.equal((await readDistribution(good.executable)).problem, "DORA_VERSION_UNKNOWN");
     await writeFile(path.join(path.dirname(good.executable), "DoraDistribution.json"), "{");
     assert.deepEqual(await readDistribution(good.executable), { version: null, backend: null, architecture: null, problem: "DORA_VERSION_UNKNOWN" });
   });

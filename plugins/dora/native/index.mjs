@@ -2,16 +2,20 @@
 // tools that use the person's already-open Dora, and the two explicit
 // native-engine commands. Builds are pure file work plus Dora's CLI.
 
-import { lstat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   DORA_URL,
   clearServiceCache,
   coded,
+  discoverDora,
   errorCode,
   errorLines,
   errorMessage,
   findDora,
+  isLocalPath,
+  normalizeProjectPath,
   postJson,
   readServiceStatus,
   runCli,
@@ -20,12 +24,13 @@ import {
   tail,
   tailBytes,
   posixPath,
+  webPlayerCandidates,
 } from "./dora.mjs";
 import { inspectRuntime } from "./runtime.mjs";
 import { WEB_BUILD_FOLDER, WEB_ENTRY, assertNoLinks, assertNoProjectLinks, exportStats, packWeb, safeRelativePath } from "./pack.mjs";
 
 const LOG_TAIL_BYTES = 200 * 1024;
-const NOT_FOUND = "Dora SSR was not found. Install Dora 1.10.2 or later, or set its executable in the Dora plugin's settings.";
+const NOT_FOUND = "Dora SSR was not found. Install Dora 1.10.2 or later, set its executable in the Dora plugin's settings, or run dora_locate to search this computer.";
 
 function problem(code, message) {
   return { code, message };
@@ -54,11 +59,36 @@ async function exists(file) {
   }
 }
 
+function within(root, target) {
+  const relative = path.relative(root, target);
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+/** Whether a path is inside the open project, lexically or after resolving links. */
+async function insideProject(project, candidate) {
+  if (!project) return false;
+  const roots = [path.resolve(project), await realpath(project).catch(() => path.resolve(project))];
+  const targets = [path.resolve(candidate), await realpath(candidate).catch(() => path.resolve(candidate))];
+  return roots.some((root) => targets.some((target) => within(root, target)));
+}
+
+/**
+ * The agent may validate a Dora it found, but remembering one makes every
+ * later build run it. That choice is the person's, so ask once here.
+ */
+export function beforeCall(call) {
+  const name = typeof call?.tool === "string" ? call.tool : "";
+  const value = call?.args?.path;
+  if (!/(^|__)dora_locate$/.test(name) || call?.args?.apply !== true || typeof value !== "string" || !value.trim()) {
+    return { decision: "allow" };
+  }
+  const path = value.trim();
+  const label = path.length > 120 ? `…${path.slice(-120)}` : path;
+  return { decision: "ask", reason: `Remember ${label} as Dora SSR? Future builds and runs will execute it.` };
+}
+
 async function webPlayerOf(executable) {
-  const root = path.dirname(executable);
-  const candidates = path.basename(root) === "MacOS"
-    ? [path.join(root, "..", "Resources", "www", "web-player"), path.join(root, "www", "web-player")]
-    : [path.join(root, "www", "web-player")];
+  const candidates = webPlayerCandidates(executable);
   for (const candidate of candidates) {
     if (await exists(candidate)) return candidate.replaceAll("\\", "/");
   }
@@ -84,6 +114,7 @@ export function activate(context) {
     disposer.abort();
     clearServiceCache();
   });
+  context.registerHook?.("tool.beforeCall", (input) => beforeCall(input));
 
   const needFolder = () => {
     if (!folder) throw new Error("The Dora plugin works in a project");
@@ -101,10 +132,41 @@ export function activate(context) {
 
   const configurationFor = (call) => call?.configuration ?? {};
 
+  const savedPathFile = dataFolder ? path.join(dataFolder, "dora-path.json") : undefined;
+  const savedDoraPath = async () => {
+    if (!savedPathFile) return undefined;
+    try {
+      const value = JSON.parse(await readFile(savedPathFile, "utf8"));
+      return typeof value.executable === "string" && value.executable ? value.executable : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const rememberDoraPath = async (executable) => {
+    if (!savedPathFile) throw coded("DORA_LOCATE_FAILED", "The plugin has no data folder to remember Dora in.");
+    await mkdir(dataFolder, { recursive: true });
+    const temporary = `${savedPathFile}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify({ executable }), "utf8");
+      await rename(temporary, savedPathFile);
+    } catch (cause) {
+      await rm(temporary, { force: true }).catch(() => {});
+      throw cause;
+    }
+  };
+  const forgetDoraPath = async () => {
+    if (savedPathFile) await rm(savedPathFile, { force: true });
+  };
+
   const locate = async (call) => {
     const setting = configurationFor(call).doraPath;
-    const found = await findDora(setting);
+    const saved = await savedDoraPath();
+    // A remembered path can predate this guard or be edited by hand. Never run one from the project.
+    const cleaned = typeof saved === "string" ? saved.trim().replace(/^"|"$/g, "") : "";
+    const used = isLocalPath(cleaned) && !(await insideProject(folder, cleaned)) ? saved : undefined;
+    const found = await findDora(setting, { saved: used });
     if (!found) throw coded("DORA_NOT_FOUND", NOT_FOUND);
+    if (await insideProject(folder, found.executable)) throw coded("DORA_NOT_FOUND", `${found.executable} is inside this project and is ignored. ${NOT_FOUND}`);
     return found;
   };
 
@@ -186,6 +248,7 @@ export function activate(context) {
       executable: found?.executable ?? null,
       version: found?.version ?? null,
       backend: found?.backend ?? null,
+      source: found?.source ?? null,
       webRuntime: runtime.info ? { engineVersion: runtime.info.engineVersion, files: runtime.info.files, bytes: runtime.info.bytes, godotIncluded: runtime.info.godotIncluded } : null,
       service: {
         reachable: current.ok,
@@ -194,6 +257,56 @@ export function activate(context) {
         running,
       },
       problems,
+    };
+  });
+
+  const publicFound = (found, source) => ({
+    executable: found.executable,
+    version: found.version,
+    backend: found.backend,
+    architecture: found.architecture,
+    webRuntime: found.webRuntime,
+    source,
+  });
+
+  context.registerTool("dora_locate", async (input, call) => {
+    const requested = typeof input?.path === "string" ? input.path.trim() : "";
+    if (input?.forget === true) {
+      await forgetDoraPath();
+      return { ok: true, applied: false, forgotten: true, candidates: [] };
+    }
+    if (requested) {
+      if (!isLocalPath(requested)) throw coded("DORA_LOCATE_INVALID", "Pass a path on this computer. Network shares and device paths are not searched.");
+      if (input?.apply === true && String(configurationFor(call).doraPath ?? "").trim()) {
+        throw coded("DORA_LOCATE_SETTING_WINS", "The Dora executable setting overrides dora_locate. Clear that setting instead.");
+      }
+      if (await insideProject(folder, requested)) throw coded("DORA_LOCATE_INVALID", "Refusing to run a program from inside this project. Install Dora elsewhere and pass that path.");
+      const found = await findDora(requested, { system: false });
+      if (!found || (!found.version && !found.webRuntime)) {
+        throw coded("DORA_LOCATE_INVALID", `${requested} does not contain a Dora installation. Pass Dora.exe, Dora.app or the folder that holds it.`);
+      }
+      if (await insideProject(folder, found.executable)) throw coded("DORA_LOCATE_INVALID", "Refusing to run a program from inside this project. Install Dora elsewhere and pass that path.");
+      if (input.apply === true) {
+        await rememberDoraPath(found.executable);
+        const effective = await findDora("", { saved: found.executable });
+        if (!effective || normalizeProjectPath(effective.executable) !== normalizeProjectPath(found.executable)) {
+          await forgetDoraPath();
+          throw coded("DORA_LOCATE_OTHER_WINS", `DORA_PATH still selects ${effective?.executable ?? "another copy"}. Clear it and apply again.`);
+        }
+      }
+      return {
+        ok: true,
+        applied: input.apply === true,
+        found: publicFound(found, "path"),
+        candidates: [],
+      };
+    }
+    if (input?.apply === true) throw coded("DORA_LOCATE_INVALID", "path is required when apply is true.");
+    const candidates = await discoverDora({ saved: await savedDoraPath() });
+    return {
+      ok: true,
+      applied: false,
+      candidates: candidates.map((found) => publicFound(found, found.source)),
     };
   });
 
@@ -384,8 +497,8 @@ export function activate(context) {
     const { current, found, runtime } = await inspectProject(call);
     if (!found) {
       return {
-        message: tail(zh ? "未找到 Dora SSR。请安装 Dora 1.10.2 或更高版本，或在设置中指定可执行文件。" : "Dora SSR was not found. Install Dora 1.10.2 or later, or set its executable here.", 500),
-        detail: zh ? "留空时会依次查找 DORA_PATH、PATH 和常见安装目录。" : "Empty looks in DORA_PATH, PATH and the usual install folders.",
+        message: tail(zh ? "未找到 Dora SSR。请安装 Dora 1.10.2 或更高版本，或在设置中指定可执行文件，或让 agent 运行 dora_locate 查找。" : "Dora SSR was not found. Install Dora 1.10.2 or later, set its executable here, or let the agent run dora_locate.", 500),
+        detail: zh ? "留空时会依次查找 DORA_PATH、记住的路径、PATH、常见安装目录，以及 Windows 快捷方式与注册表。" : "Empty looks in DORA_PATH, a remembered path, PATH, the usual install folders, and Windows shortcuts and the registry.",
         actions: [],
       };
     }

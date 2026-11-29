@@ -12,8 +12,12 @@ Official OhMyGame plugin `ohmygame/dora`.
   Web runtime from the installation's `www/web-player`; it does not ship the
   runtime or the engine.
 - Set **Dora executable** in the plugin's settings if Dora is not found
-  automatically. Leaving it empty looks in `DORA_PATH`, `PATH` and the usual
-  install folders.
+  automatically. Leaving it empty looks in `DORA_PATH`, a path a previous
+  `dora_locate` remembered, `PATH`, the usual install folders and, on Windows,
+  Dora's Start Menu shortcut, `App Paths` and uninstall entry. When that misses
+  a portable copy, ask the agent to run `dora_locate`; it also lists copies in
+  `~/Downloads` or the Desktop, and applying one asks first and survives
+  restarts.
 - TypeScript, Yue, Teal and XML builds need the local Dora service at
   `127.0.0.1:8866`; open Dora first. A Lua-only project needs no build.
 
@@ -26,9 +30,9 @@ Official OhMyGame plugin `ohmygame/dora`.
   pack skips Dora's 46 MB `godot/` runtime: it needs cross-origin isolation,
   which the game panel's static server does not provide. Turn on **Include
   Godot runtime** only for a self-hosted build that has those headers.
-- `dora_status`, `dora_build`, `dora_ts_install`, `dora_run`, `dora_stop`,
-  `dora_log`, `dora_docs` and `export_web`, plus **Play in Dora** and **Stop
-  Dora Game**.
+- `dora_status`, `dora_locate`, `dora_build`, `dora_ts_install`, `dora_run`,
+  `dora_stop`, `dora_log`, `dora_docs` and `export_web`, plus **Play in Dora**
+  and **Stop Dora Game**.
 - A Dora Skill that tells the agent to use Dora's real APIs and documentation.
 
 ## Graphics and the native engine
