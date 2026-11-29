@@ -3,8 +3,8 @@
 // project script, npm, or any other project tool.
 
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Transform } from "node:stream";
@@ -25,7 +25,8 @@ const LIMIT_PATH = 1024;
 const RESERVED_DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
 
 const TEMPLATE = fileURLToPath(new URL("../templates/player.html", import.meta.url));
-const EXCLUDED_DIRS = new Set(["node_modules", "build", "dist", "target", "vendor", "api", "canvas"]);
+const EXCLUDED_ANY_DIRS = new Set(["node_modules"]);
+const EXCLUDED_ROOT_DIRS = new Set(["build", "dist", "target", "vendor", "api", "canvas"]);
 const EXCLUDED_FILES = new Set(["tsconfig.json", "package.json", "package-lock.json", "bun.lock", "bun.lockb", "yarn.lock", "ohmygame.json"]);
 const EXCLUDED_EXTS = new Set([".ts", ".tsx", ".yue", ".tl", ".xml", ".wa", ".yarn", ".map", ".log", ".pid", ".tmp", ".swp"]);
 const SOURCE_ENTRIES = ["init.ts", "init.tsx", "init.yue", "init.tl", "init.xml"];
@@ -59,6 +60,28 @@ export async function assertNoLinks(folder, relative) {
   }
 }
 
+/**
+ * Rejects links before Dora's CLI writes into it. The skip set mirrors
+ * `/build/plan` mode "cli"; user folders such as `canvas` and dot-directories
+ * Dora still scans must be walked.
+ */
+export async function assertNoProjectLinks(folder) {
+  const CLI_SKIP = new Set([
+    ".agent", ".git", ".godot", ".cache", ".build", ".www", ".upload", ".download", ".native-export",
+    "node_modules", "CMakeFiles", "API", "build", "dist", "target", "vendor",
+  ]);
+  const walk = async (directory) => {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const absolute = path.join(directory, entry.name);
+      const stats = await lstat(absolute);
+      if (stats.isSymbolicLink() && entry.name !== "node_modules") throw fail("DORA_LINK_REFUSED", `${path.relative(folder, absolute)} is a link; Dora writes only inside the project.`);
+      if (!stats.isDirectory() || CLI_SKIP.has(entry.name)) continue;
+      await walk(absolute);
+    }
+  };
+  await walk(folder);
+}
+
 /** A relative POSIX path that the Web runtime and the static server accept. */
 export function safeRelativePath(relative) {
   if (relative.includes("\\")) throw fail("DORA_INVALID_PATH", `${relative}: backslashes are not allowed in a Web build path`);
@@ -83,7 +106,8 @@ export function safeRelativePath(relative) {
 function excluded(name, depth) {
   const lower = name.toLowerCase();
   if (name.startsWith(".")) return true;
-  if (EXCLUDED_DIRS.has(lower)) return true;
+  if (EXCLUDED_ANY_DIRS.has(lower)) return true;
+  if (depth === 0 && EXCLUDED_ROOT_DIRS.has(lower)) return true;
   if (depth === 0 && EXCLUDED_FILES.has(lower)) return true;
   if (EXCLUDED_EXTS.has(lower.slice(lower.lastIndexOf(".")))) return true;
   return false;
@@ -127,10 +151,14 @@ export async function collectProjectFiles(folder) {
   const walk = async (directory, prefix, depth) => {
     const entries = await readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const names = new Set();
     for (const entry of entries) {
       const absolute = path.join(directory, entry.name);
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (excluded(entry.name, depth)) continue;
+      const lowerName = entry.name.toLowerCase();
+      if (names.has(lowerName)) throw fail("DORA_INVALID_PATH", `${relative} and a sibling differ only by case; the Web build is case-sensitive.`);
+      names.add(lowerName);
       const stats = await lstat(absolute);
       if (stats.isSymbolicLink()) throw fail("DORA_LINK_REFUSED", `${relative} is a link; the Dora build reads only files inside the project.`);
       if (stats.isDirectory()) {
@@ -142,7 +170,7 @@ export async function collectProjectFiles(folder) {
       const lower = relative.toLowerCase();
       if (seen.has(lower)) throw fail("DORA_INVALID_PATH", `${relative} and ${seen.get(lower)} differ only by case; the Web build is case-sensitive.`);
       seen.set(lower, relative);
-      files.push({ path: relative, absolute, size: stats.size });
+      files.push({ path: relative, absolute, size: stats.size, dev: stats.dev, ino: stats.ino, mtimeMs: stats.mtimeMs });
     }
   };
 
@@ -162,12 +190,12 @@ export function assetUrl(sha, relative) {
   return `assets/${sha}/${relative.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-export function buildManifest(files, engineVersion) {
+export function buildManifest(files, engineVersion, profile = "dora-preset") {
   const value = {
     format: "dora-web-game",
     version: 1,
     engineVersion,
-    profile: "dora-preset",
+    profile,
     entry: GAME_ENTRY,
     files: files
       .map((file) => ({ path: file.path, url: file.url, size: file.size, sha256: file.sha256, startup: true }))
@@ -197,7 +225,7 @@ export function renderPlayer(template, { title, storageId: id }) {
   return template.replace(/__(?:DORA_TITLE|DORA_STORAGE_ID)__/g, (token) => values[token]);
 }
 
-async function copyAndHash(source, target) {
+async function copyAndHash(file, target) {
   const hash = createHash("sha256");
   let size = 0;
   const tee = new Transform({
@@ -208,7 +236,16 @@ async function copyAndHash(source, target) {
     },
   });
   await mkdir(path.dirname(target), { recursive: true });
-  await pipeline(createReadStream(source), tee, createWriteStream(target));
+  const handle = await open(file.absolute, "r");
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.dev !== file.dev || stats.ino !== file.ino || stats.size !== file.size || stats.mtimeMs !== file.mtimeMs) {
+      throw fail("DORA_WEB_SELF_CHECK_FAILED", `${file.path} changed while the build read it.`);
+    }
+    await pipeline(handle.createReadStream({ autoClose: false }), tee, createWriteStream(target));
+  } finally {
+    await handle.close().catch(() => {});
+  }
   return { sha256: hash.digest("hex"), size };
 }
 
@@ -258,7 +295,7 @@ function assetTarget(stage, file) {
   return { target };
 }
 
-export async function selfCheck({ stage, runtime, records, manifest }) {
+export async function selfCheck({ stage, runtime, records, manifest, profile = "dora-preset" }) {
   const problems = [];
   const add = (message) => {
     if (problems.length < 5) problems.push(message);
@@ -286,7 +323,7 @@ export async function selfCheck({ stage, runtime, records, manifest }) {
   if (written) {
     if (written.format !== "dora-web-game" || written.version !== 1) add("manifest format or version is wrong");
     if (written.engineVersion !== runtime.runtime.engineVersion) add("manifest engineVersion does not match the runtime");
-    if (written.profile !== "dora-preset") add("manifest profile is not dora-preset");
+    if (written.profile !== profile) add(`manifest profile is not ${profile}`);
     const entries = Array.isArray(written.files) ? written.files : [];
     if (entries.length < 1 || entries.length > LIMIT_FILES) add("manifest file count is out of range");
     const entry = entries.find((file) => file.path === GAME_ENTRY);
@@ -361,6 +398,15 @@ export async function selfCheck({ stage, runtime, records, manifest }) {
     // Already reported above.
   }
   if (problems.length > 0) throw fail("DORA_WEB_SELF_CHECK_FAILED", `The Web build did not pass its self-check: ${problems.join("; ")}`);
+}
+
+async function runtimeProfile(directory) {
+  try {
+    const value = JSON.parse(await readFile(path.join(directory, "dora-web-features.json"), "utf8"));
+    return typeof value.activeProfile === "string" && value.activeProfile ? value.activeProfile : "dora-preset";
+  } catch {
+    return "dora-preset";
+  }
 }
 
 export async function publish(stage, target) {
@@ -454,6 +500,7 @@ async function packWebUnlocked({ folder, webPlayerDir, configuration = {}, dataF
       stageDir: stage,
       signal,
     });
+    const profile = await runtimeProfile(runtime.dir);
     await copyRuntime(runtime, stage, signal);
     if (runtime.temporary) await rm(runtime.dir, { recursive: true, force: true }).catch(() => {});
 
@@ -461,7 +508,7 @@ async function packWebUnlocked({ folder, webPlayerDir, configuration = {}, dataF
     const records = [];
     for (const file of files) {
       if (signal?.aborted) throw new Error("Stopped");
-      const copy = await copyAndHash(file.absolute, path.join(stage, "assets", "pending", ...file.path.split("/")));
+      const copy = await copyAndHash(file, path.join(stage, "assets", "pending", ...file.path.split("/")));
       if (copy.size !== file.size) throw fail("DORA_WEB_SELF_CHECK_FAILED", `${file.path} changed while the build read it.`);
       const record = { path: file.path, size: copy.size, sha256: copy.sha256, url: assetUrl(copy.sha256, file.path) };
       const destination = path.join(stage, "assets", record.sha256, ...record.path.split("/"));
@@ -471,14 +518,14 @@ async function packWebUnlocked({ folder, webPlayerDir, configuration = {}, dataF
     }
     await rm(path.join(stage, "assets", "pending"), { recursive: true, force: true }).catch(() => {});
 
-    const manifest = buildManifest(records, runtime.runtime.engineVersion);
+    const manifest = buildManifest(records, runtime.runtime.engineVersion, profile);
     await writeFile(path.join(stage, "dora-web-manifest.json"), manifest.text);
     const template = await readFile(TEMPLATE, "utf8");
     const realFolder = await realpath(folder);
     await writeFile(path.join(stage, WEB_ENTRY), renderPlayer(template, { title: path.basename(realFolder), storageId: storageId(realFolder) }));
 
     progress?.("Checking the web build");
-    await selfCheck({ stage, runtime, records, manifest });
+    await selfCheck({ stage, runtime, records, manifest, profile });
     const stats = await exportStats(stage);
     await publish(stage, target);
     published = true;

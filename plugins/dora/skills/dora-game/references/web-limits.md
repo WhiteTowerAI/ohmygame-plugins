@@ -21,9 +21,10 @@ relative-path; copy `.ohmygame/build/web` to any static host to publish it.
 - Paths must be relative and safe: no `..`, absolute paths, backslashes or
   control characters. Paths are case-sensitive after packing, so two names
   that differ only by case are rejected.
-- Any path segment starting with `.` is excluded. `node_modules`, `build`,
-  `dist`, `target`, `vendor`, `API`, `canvas`, TypeScript sources and
-  `tsconfig.json` are not packed.
+- Any path segment starting with `.`, any `node_modules` folder, TypeScript,
+  Yue, Teal, XML and Wa sources (`.lua` is packed), maps and logs are excluded.
+  Root `package.json`, `tsconfig.json`, `ohmygame.json`, lockfiles, `build`,
+  `dist`, `target`, `vendor`, `API` and `canvas` are not packed.
 - Dora's `godot/` runtime is skipped by default. It needs cross-origin
   isolation (COOP/COEP), which the game panel's static server does not send.
   Only include it for a self-hosted site that provides those headers.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.ohmygame.ai/schema/plugin-2.json",
   "id": "ohmygame/dora",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": { "ohmygame-api": "^2.37.0" },
   "displayName": "%displayName%",
   "description": "%description%",
@@ -10,7 +10,7 @@
   "beta": true,
   "icon": "./assets/icon.svg",
   "categories": ["engine"],
-  "activation": { "files": ["init.lua", "init.ts", "init.tsx"] },
+  "activation": { "files": ["init.lua", "init.ts", "init.tsx", "init.yue", "init.tl", "init.xml"] },
   "appliesTo": ["general", "ohmygame/dora:dora-game"],
   "entrypoints": { "native": "./native/index.mjs" },
   "capabilities": {
@@ -41,7 +41,7 @@
         "description": "%type.description%",
         "icon": "./assets/icon.svg",
         "template": "./templates/dora-game/",
-        "recognize": { "files": ["init.lua"] },
+        "recognize": { "files": ["init.lua", "init.ts", "init.tsx", "init.yue", "init.tl", "init.xml"] },
         "preview": "web-build"
       }
     ],
@@ -70,7 +70,7 @@
       },
       {
         "name": "dora_log",
-        "description": "Read the last lines of the running Dora game's log. Requires the local Dora service.",
+        "description": "Read the last lines of Dora's engine-wide log while this project's game is running. Requires the local Dora service; refuses an idle or foreign run.",
         "input": "./tools/log-input.json",
         "output": "./tools/log-output.json",
         "timeoutSeconds": 60

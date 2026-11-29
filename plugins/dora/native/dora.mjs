@@ -3,13 +3,14 @@
 // fixed loopback port, and every request carries the header Dora requires.
 
 import { spawn } from "node:child_process";
-import { lstat, readFile } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 export const DORA_PORT = 8866;
 export const DORA_URL = `http://127.0.0.1:${DORA_PORT}`;
 export const OUTPUT_MAX_CHARS = 40_000;
+export const MAX_RESPONSE_BYTES = 1024 * 1024;
 const STATUS_CACHE_MS = 2_000;
 
 /** An error whose stable code the tools and documentation agree on. */
@@ -60,7 +61,7 @@ function usualFolders(env, home, platform) {
   ];
 }
 
-function candidates(setting, { platform, env, home, assetPath }) {
+function candidates(setting, { platform, env, home }) {
   const configured = configuredCandidates(setting, platform);
   const doraPath = variable(env, "DORA_PATH");
   // A configured path (including DORA_PATH) is authoritative. Falling through
@@ -75,10 +76,6 @@ function candidates(setting, { platform, env, home, assetPath }) {
   ];
   for (const folder of folders) {
     found.push(...executableCandidates(folder, platform));
-  }
-  // `/status.assetPath` is the installation root, not the user data folder.
-  if (assetPath) {
-    found.push(...executableCandidates(assetPath, platform), ...executableCandidates(path.dirname(assetPath), platform));
   }
   return found;
 }
@@ -108,30 +105,28 @@ export async function readDistribution(executable) {
 
 /**
  * The first Dora that exists, from the setting, then DORA_PATH, PATH and the
- * usual install folders. `options` replaces the platform, environment, home
- * and `/status.assetPath` hint so tests need no installation.
+ * usual install folders. `options` replaces the platform, environment and home
+ * so tests need no installation. Never trust `/status.assetPath`: any local
+ * process can answer on the loopback port.
  */
 export async function findDora(setting, options = {}) {
   const resolved = {
     platform: options.platform ?? process.platform,
     env: options.env ?? process.env,
     home: options.home ?? os.homedir(),
-    assetPath: options.assetPath,
   };
   for (const candidate of candidates(setting, resolved)) {
     if (typeof candidate !== "string" || !candidate) continue;
+    let executable;
     try {
-      const stats = await lstat(candidate);
-      if (!stats.isFile()) {
-        if (stats.isSymbolicLink()) continue;
-        continue;
-      }
+      if (!(await stat(candidate)).isFile()) continue;
+      executable = await realpath(candidate).catch(() => candidate);
     } catch {
       continue;
     }
-    const distribution = await readDistribution(candidate);
+    const distribution = await readDistribution(executable);
     return {
-      executable: candidate,
+      executable,
       version: distribution.version,
       backend: distribution.backend,
       architecture: distribution.architecture,
@@ -141,46 +136,33 @@ export async function findDora(setting, options = {}) {
   return null;
 }
 
-/** A Dora path after `/status.assetPath` told us where the installation is. */
-export async function findDoraNearAssetPath(assetPath, setting, options = {}) {
-  if (typeof assetPath !== "string" || !assetPath) return undefined;
-  const platform = options.platform ?? process.platform;
-  const candidates = [assetPath, path.dirname(assetPath)].flatMap((folder) => executableCandidates(folder, platform));
-  for (const candidate of candidates) {
-    try {
-      if ((await lstat(candidate)).isFile()) return candidate;
-    } catch {
-      // Not there.
-    }
-  }
-  return findDora(setting, { ...options, assetPath })
-    .then((found) => found?.executable)
-    .catch(() => undefined);
-}
-
-export function normalizeProjectPath(folder) {
+export function normalizeProjectPath(folder, platform = process.platform) {
   if (typeof folder !== "string" || !folder) return "";
+  const api = platform === "win32" ? path.win32 : path.posix;
   let value = folder;
-  if (/^\\\\\?\\UNC\\/i.test(value)) value = `\\\\${value.slice(8)}`;
-  else if (/^\\\\\?\\/i.test(value)) value = value.slice(4);
-  value = path.resolve(value).replaceAll("\\", "/");
-  value = value.toLowerCase();
+  if (platform === "win32") {
+    if (/^\\\\\?\\UNC\\/i.test(value)) value = `\\\\${value.slice(8)}`;
+    else if (/^\\\\\?\\/i.test(value)) value = value.slice(4);
+    value = api.resolve(value).replaceAll("\\", "/").toLowerCase();
+  } else {
+    value = api.resolve(value);
+  }
   if (value.length > 1 && value.endsWith("/")) value = value.slice(0, -1);
   return value;
 }
 
 /** Whether `/status.running` is this project. Never stats `fileName`. */
-export function sameProject(running, folder) {
+export function sameProject(running, folder, platform = process.platform) {
   if (!running || typeof folder !== "string" || !folder) return false;
-  const project = normalizeProjectPath(folder);
+  const project = normalizeProjectPath(folder, platform);
   if (typeof running.projectRoot === "string" && running.projectRoot) {
-    return normalizeProjectPath(running.projectRoot) === project;
+    return normalizeProjectPath(running.projectRoot, platform) === project;
   }
   if (typeof running.fileName === "string" && running.fileName) {
-    const entry = running.fileName.replaceAll("\\", "/").toLowerCase();
-      // Only this project's own entry. A prefix test would claim a nested
-      // project (C:/work/game/b) as its parent (C:/work/game).
-      return entry === `${project}/init`;
+    const entry = platform === "win32" ? running.fileName.replaceAll("\\", "/").toLowerCase() : running.fileName;
+    // Only this project's own entry. A prefix test would claim a nested
+    // project (C:/work/game/b) as its parent (C:/work/game).
+    return entry === `${project}/init`;
   }
   return false;
 }
@@ -217,6 +199,7 @@ export async function postJson(route, body, { timeoutMs = 5_000, fetchImpl = fet
         method: "POST",
         headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
         body: JSON.stringify(body ?? {}),
+        redirect: "error",
         signal: controller.signal,
       });
     } catch (cause) {
@@ -229,7 +212,11 @@ export async function postJson(route, body, { timeoutMs = 5_000, fetchImpl = fet
     // The timeout must cover the body too: a listener can send headers and stall.
     let text;
     try {
-      text = await response.text();
+      const declared = Number(response.headers.get("content-length"));
+      if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+        throw coded("DORA_RESPONSE_TOO_LARGE", `Dora's local service returned more than ${MAX_RESPONSE_BYTES} bytes for ${route}.`);
+      }
+      text = await readBounded(response);
     } catch (cause) {
       if (signal?.aborted) throw new Error("Stopped");
       if (controller.signal.aborted) throw coded("DORA_SERVICE_UNAVAILABLE", `Dora's local service at ${DORA_URL} did not finish ${route} within ${timeoutMs} ms. Open Dora, then try again.`);
@@ -249,6 +236,28 @@ export async function postJson(route, body, { timeoutMs = 5_000, fetchImpl = fet
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
   }
+}
+
+async function readBounded(response) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw coded("DORA_RESPONSE_TOO_LARGE", `Dora's local service returned more than ${MAX_RESPONSE_BYTES} bytes.`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 /**
@@ -391,5 +400,6 @@ export function tailBytes(text, limit) {
 }
 
 export function posixPath(folder) {
-  return path.resolve(folder).replaceAll("\\", "/");
+  const value = path.resolve(folder);
+  return process.platform === "win32" ? value.replaceAll("\\", "/") : value;
 }

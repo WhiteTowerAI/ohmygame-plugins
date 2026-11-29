@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,9 +11,9 @@ import { Check, Errors } from "typebox/value";
 // @ts-expect-error The plugin's native code is plain JavaScript.
 import { activate } from "../plugins/dora/native/index.mjs";
 // @ts-expect-error The plugin's native code is plain JavaScript.
-import { DORA_URL, clearServiceCache, findDora, normalizeProjectPath, postJson, readDistribution, readServiceStatus, runCli, sameProject, serviceVersionDiffers } from "../plugins/dora/native/dora.mjs";
+import { DORA_URL, MAX_RESPONSE_BYTES, clearServiceCache, findDora, normalizeProjectPath, postJson, readDistribution, readServiceStatus, runCli, sameProject, serviceVersionDiffers } from "../plugins/dora/native/dora.mjs";
 // @ts-expect-error The plugin's native code is plain JavaScript.
-import { assetUrl, buildManifest, collectProjectFiles, packWeb, publish, renderPlayer, safeRelativePath, selfCheck, storageId } from "../plugins/dora/native/pack.mjs";
+import { assertNoLinks, assertNoProjectLinks, assetUrl, buildManifest, collectProjectFiles, packWeb, publish, renderPlayer, safeRelativePath, selfCheck, storageId } from "../plugins/dora/native/pack.mjs";
 // @ts-expect-error The plugin's native code is plain JavaScript.
 import { inspectRuntime, materializeRuntime, sha256 } from "../plugins/dora/native/runtime.mjs";
 
@@ -95,6 +95,10 @@ async function projectFixture(folder: string): Promise<void> {
   await writeFile(path.join(folder, "node_modules", "x.js"), "x");
   await mkdir(path.join(folder, "dist"));
   await writeFile(path.join(folder, "dist", "x.js"), "x");
+  await mkdir(path.join(folder, "assets", "build"), { recursive: true });
+  await writeFile(path.join(folder, "assets", "build", "keep.png"), "png");
+  await mkdir(path.join(folder, "Audio", "vendor"), { recursive: true });
+  await writeFile(path.join(folder, "Audio", "vendor", "keep.wav"), "wav");
   await mkdir(path.join(folder, "API"));
   await writeFile(path.join(folder, "API", "Dora.d.ts"), "export {}");
   await writeFile(path.join(folder, "API", "notes.txt"), "generated types");
@@ -151,6 +155,21 @@ describe("Dora discovery and service", () => {
     assert.equal(found?.backend, "metal");
   });
 
+  it("follows a symlink to the Dora executable", async () => {
+    const root = await temp();
+    const fake = await fakeDora(root);
+    const link = path.join(root, "dora-link");
+    try {
+      await symlink(fake.executable, link);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
+      throw cause;
+    }
+    const found = await findDora(link, { platform: process.platform === "win32" ? "win32" : "linux", env: {}, home: root });
+    assert.equal(found?.executable, await realpath(fake.executable));
+    assert.equal(found?.version, "1.10.2");
+  });
+
   it("reads distribution metadata and treats a broken file as unknown", async () => {
     const root = await temp();
     const good = await fakeDora(root, "1.10.2", "d3d12");
@@ -161,10 +180,18 @@ describe("Dora discovery and service", () => {
 
   it("sends Sec-Fetch-Site and maps 401 and non-JSON answers", async () => {
     let headers: Headers | undefined;
-    await postJson("/status", {}, { fetchImpl: async (_url: string, init: RequestInit) => { headers = new Headers(init.headers); return new Response("{\"ok\":true}"); } });
+    let redirect: RequestRedirect | undefined;
+    await postJson("/status", {}, { fetchImpl: async (_url: string, init: RequestInit) => { headers = new Headers(init.headers); redirect = init.redirect; return new Response("{\"ok\":true}"); } });
     assert.equal(headers?.get("sec-fetch-site"), "same-origin");
+    assert.equal(redirect, "error");
     await assert.rejects(postJson("/status", {}, { fetchImpl: async () => new Response("no", { status: 401 }) }), /DORA_SERVICE_UNAUTHORIZED/);
     await assert.rejects(postJson("/status", {}, { fetchImpl: async () => new Response("<html>") }), /DORA_PORT_IN_USE/);
+  });
+
+  it("refuses a response larger than the local service budget", async () => {
+    const body = "x".repeat(MAX_RESPONSE_BYTES + 1);
+    await assert.rejects(postJson("/status", {}, { fetchImpl: async () => new Response(body) }), /DORA_RESPONSE_TOO_LARGE/);
+    await assert.rejects(postJson("/status", {}, { fetchImpl: async () => new Response("{}", { headers: { "content-length": String(MAX_RESPONSE_BYTES + 1) } }) }), /DORA_RESPONSE_TOO_LARGE/);
   });
 
   it("caches a good status for two seconds and compares four-part versions", async () => {
@@ -192,11 +219,14 @@ describe("Dora discovery and service", () => {
   });
 
   it("identifies a project without touching the entry file", async () => {
-    assert.equal(normalizeProjectPath("C:\\Work\\Game\\"), "c:/work/game");
-    assert.equal(sameProject({ projectRoot: "C:/Work/Game" }, "C:\\work\\game"), true);
-    assert.equal(sameProject({ fileName: "C:/work/game/init" }, "C:\\work\\game"), true);
-    assert.equal(sameProject({ fileName: "C:/work/other/init" }, "C:\\work\\game"), false);
-    assert.equal(sameProject({}, "C:\\work\\game"), false);
+    assert.equal(normalizeProjectPath("C:\\Work\\Game\\", "win32"), "c:/work/game");
+    assert.equal(sameProject({ projectRoot: "C:/Work/Game" }, "C:\\work\\game", "win32"), true);
+    assert.equal(sameProject({ fileName: "C:/work/game/init" }, "C:\\work\\game", "win32"), true);
+    assert.equal(sameProject({ fileName: "C:/work/other/init" }, "C:\\work\\game", "win32"), false);
+    assert.equal(sameProject({}, "C:\\work\\game", "win32"), false);
+    assert.equal(normalizeProjectPath("/work/Game/", "linux"), "/work/Game");
+    assert.equal(sameProject({ projectRoot: "/work/Game" }, "/work/game", "linux"), false);
+    assert.equal(sameProject({ fileName: "/work/game/init" }, "/work/game", "linux"), true);
   });
 });
 
@@ -261,8 +291,9 @@ describe("Dora Web build", () => {
     const manifest = JSON.parse(await readFile(path.join(web, "dora-web-manifest.json"), "utf8"));
     assert.equal(manifest.format, "dora-web-game");
     assert.equal(manifest.entry, "init.lua");
+    assert.equal(manifest.profile, "dora-preset");
     assert.ok(manifest.files.every((file: { startup: boolean }) => file.startup === true));
-    assert.deepEqual(manifest.files.map((file: { path: string }) => file.path), ["Image/测试 空格.png", "Script/util.lua", "init.lua"]);
+    assert.deepEqual(manifest.files.map((file: { path: string }) => file.path), ["Audio/vendor/keep.wav", "Image/测试 空格.png", "Script/util.lua", "assets/build/keep.png", "init.lua"]);
     const image = manifest.files.find((file: { path: string }) => file.path === "Image/测试 空格.png");
     assert.equal(decodeURIComponent(image.url.split("/").slice(2).join("/")), "Image/测试 空格.png");
     assert.ok(await stat(path.join(web, ...image.url.split("/").map((part: string) => decodeURIComponent(part)))).then((value) => value.isFile()));
@@ -301,6 +332,7 @@ describe("Dora Web build", () => {
     try {
       await symlink(outside, path.join(folder, "linked"), process.platform === "win32" ? "junction" : "dir");
       await assert.rejects(packWeb({ folder, webPlayerDir: source }), /DORA_LINK_REFUSED/);
+      await assert.rejects(assertNoProjectLinks(folder), /DORA_LINK_REFUSED/);
       await rm(path.join(folder, "linked"), { recursive: true, force: true });
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== "EPERM") throw cause;
@@ -313,6 +345,28 @@ describe("Dora Web build", () => {
     }
   });
 
+  it("uses the runtime's active Web profile and refuses directory-case collisions", async () => {
+    const root = await temp();
+    const folder = path.join(root, "game");
+    const source = await runtimeFixture(root, {
+      features: {
+        format: "dora-web-features",
+        activeProfile: "custom",
+        profiles: { custom: {} },
+        modules: { threads: false, crossOriginIsolationRequired: false },
+      },
+    });
+    await projectFixture(folder);
+    await packWeb({ folder, webPlayerDir: source });
+    const manifest = JSON.parse(await readFile(path.join(folder, ".ohmygame", "build", "web", "dora-web-manifest.json"), "utf8"));
+    assert.equal(manifest.profile, "custom");
+    if (process.platform !== "win32") {
+      await mkdir(path.join(folder, "image"));
+      await writeFile(path.join(folder, "image", "b.png"), "png");
+      await assert.rejects(packWeb({ folder, webPlayerDir: source }), /DORA_INVALID_PATH/);
+    }
+  });
+
   it("refuses a too-large manifest and encodes special characters", () => {
     const records = Array.from({ length: 1_200 }, (_, index) => ({ path: `${"a".repeat(900)}/${index}.png`, size: 1, sha256: "a".repeat(64), url: "assets/x" }));
     assert.throws(() => buildManifest(records, "1.10.2"), /DORA_WEB_MANIFEST_TOO_LARGE/);
@@ -320,12 +374,75 @@ describe("Dora Web build", () => {
     assert.equal(renderPlayer("<title>__DORA_TITLE__</title><i>__DORA_STORAGE_ID__</i>", { title: "<x>", storageId: "ohmygame-dora-abc" }), "<title>&lt;x&gt;</title><i>ohmygame-dora-abc</i>");
   });
 
+  it("sizes the canvas in pixels before Dora reads it", async () => {
+    const template = await readFile(new URL("../plugins/dora/templates/player.html", import.meta.url), "utf8");
+    assert.match(template, /canvas\.style\.width/);
+    assert.match(template, /addEventListener\("resize", fit, true\)/);
+    assert.match(template, /object-fit:contain/);
+    assert.doesNotMatch(template, /#canvas\{[^}]*height:100%/);
+  });
+
   it("collects only Web files and keeps paths stable", async () => {
     const root = await temp();
     const folder = path.join(root, "game");
     await projectFixture(folder);
     const files = await collectProjectFiles(folder);
-    assert.deepEqual(files.map((file: { path: string }) => file.path), ["Image/测试 空格.png", "Script/util.lua", "init.lua"]);
+    assert.deepEqual(files.map((file: { path: string }) => file.path), ["Audio/vendor/keep.wav", "Image/测试 空格.png", "Script/util.lua", "assets/build/keep.png", "init.lua"]);
+  });
+
+  it("skips linked dependency folders in packing and the link preflight", async () => {
+    const root = await temp();
+    const folder = path.join(root, "game");
+    await projectFixture(folder);
+    const deps = path.join(root, "deps");
+    await mkdir(deps);
+    await writeFile(path.join(deps, "keep.js"), "x");
+    try {
+      await rm(path.join(folder, "node_modules"), { recursive: true, force: true });
+      await symlink(deps, path.join(folder, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+      await mkdir(path.join(folder, "pkg"));
+      await symlink(deps, path.join(folder, "pkg", "node_modules"), process.platform === "win32" ? "junction" : "dir");
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
+      throw cause;
+    }
+    const files = await collectProjectFiles(folder);
+    assert.ok(!files.some((file: { path: string }) => file.path.includes("node_modules")));
+    await assertNoProjectLinks(folder);
+  });
+
+  it("refuses links behind names the packer skips", async () => {
+    const root = await temp();
+    const folder = path.join(root, "game");
+    await projectFixture(folder);
+    const deps = path.join(root, "deps");
+    await mkdir(deps);
+    try {
+      await symlink(deps, path.join(folder, "build"), process.platform === "win32" ? "junction" : "dir");
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
+      throw cause;
+    }
+    await assert.rejects(assertNoProjectLinks(folder), /DORA_LINK_REFUSED/);
+    await assert.rejects(assertNoLinks(folder, "build/evil.ts"), /DORA_LINK_REFUSED/);
+  });
+
+  it("refuses links inside dot and canvas folders the CLI still scans", async () => {
+    const root = await temp();
+    const deps = path.join(root, "deps");
+    await mkdir(deps);
+    for (const parent of [".config", "canvas"]) {
+      const folder = path.join(root, parent.replace(".", "dot-"));
+      await projectFixture(folder);
+      await mkdir(path.join(folder, parent), { recursive: true });
+      try {
+        await symlink(deps, path.join(folder, parent, "link"), process.platform === "win32" ? "junction" : "dir");
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
+        throw cause;
+      }
+      await assert.rejects(assertNoProjectLinks(folder), /DORA_LINK_REFUSED/);
+    }
   });
 
   it("enforces the file-count and project-size limits", async () => {
@@ -448,6 +565,9 @@ describe("Dora tools", () => {
       const fs = require("node:fs");
       const path = require("node:path");
       const args = process.argv.slice(2);
+      const record = path.join(process.cwd(), ".ohmygame", "cli-args.log");
+      fs.mkdirSync(path.dirname(record), { recursive: true });
+      fs.appendFileSync(record, JSON.stringify(args) + "\\n");
       if (args.includes("ts") && args.includes("install")) {
         fs.writeFileSync(path.join(process.cwd(), "tsconfig.json"), "{}");
         fs.mkdirSync(path.join(process.cwd(), "API"), { recursive: true });
@@ -482,11 +602,12 @@ describe("Dora tools", () => {
       registerCommand: (name: string, handler: (input: unknown, call: unknown) => Promise<unknown>) => commands.set(name, handler),
       registerProjectType: (_id: string, definition: { buildWeb: (input: unknown, call: unknown) => Promise<unknown> }) => { buildWeb = definition.buildWeb; },
     } as never);
-    const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: () => {} };
+    const progress: string[] = [];
+    const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: (line: string) => progress.push(line) };
     const status = await tools.get("dora_status")!({}, call);
     valid("status-output", status);
     assert.equal((status as { webRuntime: { files: number } }).webRuntime.files, 6);
-    const built = await tools.get("dora_build")!({ lang: "ts" }, call);
+    const built = await tools.get("dora_build")!({ lang: "ts", file: "init.ts" }, call);
     valid("build-output", built);
     const ts = await tools.get("dora_ts_install")!({ force: true }, call);
     valid("ts-install-output", ts);
@@ -494,8 +615,13 @@ describe("Dora tools", () => {
     const skipped = await tools.get("dora_ts_install")!({}, call);
     valid("ts-install-output", skipped);
     assert.equal((skipped as { installed: boolean }).installed, false);
-    const log = await tools.get("dora_log")!({ count: 20 }, call);
-    valid("log-output", log);
+    const cliCalls = (await readFile(path.join(project, ".ohmygame", "cli-args.log"), "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line) as string[]);
+    const buildArgs = cliCalls.find((args) => args[0] === "build")!;
+    assert.deepEqual(buildArgs.slice(0, 3), ["build", "-p", project]);
+    assert.ok(buildArgs.includes("--lang") && buildArgs.includes("ts"));
+    assert.equal(buildArgs[buildArgs.indexOf("-f") + 1], path.join(project, "init.ts"));
+    assert.deepEqual(cliCalls.find((args) => args[0] === "ts"), ["ts", "install", "-p", project]);
+    await assert.rejects(tools.get("dora_log")!({ count: 20 }, call), /DORA_LOG_REFUSED/);
     const search = await tools.get("dora_docs")!({ search: { pattern: "Node" } }, call);
     valid("docs-output", search);
     const read = await tools.get("dora_docs")!({ read: { file: "Node.md" } }, call);
@@ -503,14 +629,23 @@ describe("Dora tools", () => {
     const run = await tools.get("dora_run")!({}, call);
     valid("run-output", run);
     assert.equal((run as { runId: number }).runId, 7);
+    const log = await tools.get("dora_log")!({ count: 20 }, call);
+    valid("log-output", log);
     const stop = await tools.get("dora_stop")!({}, call);
     valid("stop-output", stop);
     assert.equal((stop as { stopped: boolean }).stopped, true);
+    const stoppedAgain = await tools.get("dora_stop")!({}, call);
+    assert.equal((stoppedAgain as { stopped: boolean }).stopped, false);
+    assert.equal((stoppedAgain as { reason: string }).reason, "No running project.");
+    await assert.rejects(tools.get("dora_log")!({ count: 0 }, call), /DORA_CLI_FAILED/);
+    await assert.rejects(tools.get("dora_docs")!({}, call), /DORA_CLI_FAILED/);
     const exported = await tools.get("export_web")!({}, call);
     valid("export-output", exported);
     assert.ok((exported as { files: number }).files > 6);
+    progress.length = 0;
     const preview = await buildWeb!({}, call);
     assert.deepEqual(preview, { folder: ".ohmygame/build/web", entry: "player.html" });
+    assert.ok(progress.some((line) => line.includes("Published")));
     const settings = await commands.get("settingsStatus")!({ locale: "zh-CN" }, call);
     assert.ok((settings as { message: string }).message.length > 0);
     assert.ok((settings as { message: string }).message.length <= 500);
@@ -539,11 +674,40 @@ describe("Dora tools", () => {
       registerProjectType: () => {},
     } as never);
     const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: () => {} };
+    const status = await tools.get("dora_status")!({}, call);
+    valid("status-output", status);
+    assert.equal((status as { service: { running: { projectRoot: string | null } } }).service.running.projectRoot, null);
+    assert.ok((status as { problems: Array<{ code: string }> }).problems.some((item) => item.code === "DORA_OTHER_PROJECT_RUNNING"));
     await assert.rejects(tools.get("dora_run")!({}, call), /DORA_RUN_REFUSED/);
+    await assert.rejects(tools.get("dora_log")!({ count: 20 }, call), /DORA_LOG_REFUSED/);
     const stop = await tools.get("dora_stop")!({}, call);
     valid("stop-output", stop);
     assert.equal((stop as { stopped: boolean }).stopped, false);
     assert.equal((stop as { code: string }).code, "DORA_STOP_REFUSED");
+  });
+
+  it("refuses a service whose version does not match the configured Dora", async () => {
+    const root = await temp();
+    const project = path.join(root, "game");
+    await projectFixture(project);
+    const fake = await fakeDora(root);
+    globalThis.fetch = (async (url: string) => {
+      const route = new URL(url).pathname;
+      if (route === "/status") return new Response(JSON.stringify({ success: true, version: "9.9.9", running: { running: false } }));
+      return new Response(JSON.stringify({ success: true }));
+    }) as typeof fetch;
+    const tools = new Map<string, (input: unknown, call: unknown) => Promise<unknown>>();
+    activate({
+      project: { folder: project },
+      dataFolder: path.join(root, "data"),
+      onDispose: () => {},
+      registerTool: (name: string, handler: (input: unknown, call: unknown) => Promise<unknown>) => tools.set(name, handler),
+      registerCommand: () => {},
+      registerProjectType: () => {},
+    } as never);
+    const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: () => {} };
+    await assert.rejects(tools.get("dora_build")!({ lang: "all" }, call), /DORA_SERVICE_UNTRUSTED/);
+    await assert.rejects(tools.get("dora_run")!({}, call), /DORA_SERVICE_UNTRUSTED/);
   });
 
   it("keeps edge outputs schema-valid without a distribution or sources", async () => {
@@ -581,6 +745,8 @@ describe("Dora tools", () => {
     valid("build-output", built);
     assert.equal((built as { built: boolean }).built, false);
     assert.equal((built as { exitCode: number }).exitCode, 1);
+    await assert.rejects(tools.get("dora_build")!({ lang: "yue" }, call), /DORA_BUILD_FAILED/);
+    await assert.rejects(tools.get("dora_build")!({ file: "init.lua" }, call), /DORA_BUILD_FAILED/);
 
     const run = await tools.get("dora_run")!({}, call);
     valid("run-output", run);
@@ -608,8 +774,11 @@ describe("Dora robustness regressions", () => {
     globalThis.fetch = (async (_url: string, init: RequestInit) => ({
       status: 200,
       ok: true,
-      text: () => new Promise((_resolve, reject) => {
-        init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      headers: new Headers(),
+      body: new ReadableStream({
+        start(controller) {
+          init.signal?.addEventListener("abort", () => controller.error(new Error("aborted")));
+        },
       }),
     })) as unknown as typeof fetch;
     await assert.rejects(postJson("/status", {}, { timeoutMs: 100 }), /did not finish \/status/);

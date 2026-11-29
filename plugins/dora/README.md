@@ -39,8 +39,9 @@ with `0xC0000005`; install the official `windows-x64-opengl` package and point
 **Dora executable** at it. Do not change the project's source to work around a
 driver crash.
 
-The plugin never starts or owns the Dora process. **Play in Dora** asks you to
-open Dora; the plugin then uses the local service for builds, runs, logs and
+The plugin does not start or own the Dora engine window. **Play in Dora** asks
+you to open Dora. The plugin runs the installed Dora CLI for builds and
+TypeScript setup, and uses Dora's local service for runs, logs and
 documentation.
 
 ## Limits
@@ -51,7 +52,16 @@ documentation.
 - Dora's Web player has no inbound HTTP/WebSocket, no dynamic WebAssembly and
   no threads. Saves live in IndexedDB under `/user`.
 - `dora_run` returns when Dora accepts the run request; it does not prove that
-  the script loaded. Read `dora_log` for load errors.
+  the script loaded. Read `dora_log` while this project is still running; it
+  refuses an idle or foreign run because Dora's log is engine-wide.
+- Dora's local service has no authentication. The plugin refuses a service
+  whose version differs from the configured Dora and never reads a foreign
+  run's log, but a same-user process can still impersonate port 8866.
+- The packer excludes TypeScript/Yue/Teal/XML/Wa sources, dotfiles, `node_modules`
+  at any depth, and root `package.json`, `tsconfig.json`, `ohmygame.json`,
+  lockfiles, `build`, `dist`, `target`, `vendor`, `API` and `canvas`;
+  everything else, including `.lua`, is published. Treat the published folder
+  as public; keep secrets outside the project or in an excluded path.
 - macOS and Linux are written from Dora's documented layout but are not
   verified; Windows 11 x64 is the tested platform.
 

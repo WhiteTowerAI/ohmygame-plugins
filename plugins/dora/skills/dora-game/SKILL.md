@@ -72,8 +72,8 @@ Only when the person asks for the native window:
 3. `dora_run`. If another project is already running, it returns
    `DORA_RUN_REFUSED`; do not stop that project and do not bypass the check.
 4. `dora_run` succeeding only means Dora accepted the request. Read
-   `dora_log` immediately; the log is shared across runs, so an old error may
-   not belong to this run.
+   `dora_log` while this project is still running; it refuses an idle or
+   foreign run because the engine log is shared.
 5. Stop with `dora_stop`. Never wait for `cli run` to exit; it returns in about
    a second while the game runs in Dora.
 

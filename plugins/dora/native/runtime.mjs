@@ -5,7 +5,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -26,7 +26,12 @@ async function acquireCacheLock(root) {
   while (true) {
     try {
       await mkdir(lock);
-      return () => rm(lock, { recursive: true, force: true }).catch(() => {});
+      const heartbeat = setInterval(() => utimes(lock, new Date(), new Date()).catch(() => {}), 10_000);
+      heartbeat.unref?.();
+      return () => {
+        clearInterval(heartbeat);
+        return rm(lock, { recursive: true, force: true }).catch(() => {});
+      };
     } catch (cause) {
       if (cause.code !== "EEXIST") throw cause;
       const stats = await stat(lock).catch(() => undefined);
@@ -295,9 +300,4 @@ export async function copyRuntime(runtime, targetDir, signal) {
     await writeFile(target, await readFile(source));
   }
   await writeFile(path.join(targetDir, "runtime.json"), await readFile(path.join(runtime.dir, "runtime.json")));
-}
-
-/** Files in the verified runtime directory, for diagnostics. */
-export async function runtimeListing(directory) {
-  return readdir(directory, { recursive: true, withFileTypes: true }).catch(() => []);
 }
