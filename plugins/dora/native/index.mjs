@@ -8,6 +8,7 @@ import {
   DORA_URL,
   clearServiceCache,
   coded,
+  errorLines,
   findDora,
   postJson,
   readServiceStatus,
@@ -19,10 +20,9 @@ import {
   posixPath,
 } from "./dora.mjs";
 import { inspectRuntime } from "./runtime.mjs";
-import { WEB_BUILD_FOLDER, WEB_ENTRY, exportStats, packWeb, safeRelativePath } from "./pack.mjs";
+import { WEB_BUILD_FOLDER, WEB_ENTRY, assertNoLinks, assertNoProjectLinks, exportStats, packWeb, safeRelativePath } from "./pack.mjs";
 
 const LOG_TAIL_BYTES = 200 * 1024;
-const API_TAIL_CHARS = 40_000;
 
 function messageOf(cause) {
   return cause instanceof Error ? cause.message : String(cause);
@@ -62,14 +62,15 @@ async function apiStats(folder) {
   return { files: files.length, bytes };
 }
 
-function runningSummary(running) {
+function runningSummary(running, folder) {
   if (!running || typeof running !== "object") return null;
+  const mine = sameProject(running, folder);
   return {
     running: running.running === true,
-    entryName: typeof running.entryName === "string" ? running.entryName : null,
-    fileName: typeof running.fileName === "string" ? running.fileName : null,
-    projectRoot: typeof running.projectRoot === "string" ? running.projectRoot : null,
-    runId: Number.isInteger(running.runId) ? running.runId : null,
+    entryName: mine && typeof running.entryName === "string" ? running.entryName : null,
+    fileName: mine && typeof running.fileName === "string" ? running.fileName : null,
+    projectRoot: mine && typeof running.projectRoot === "string" ? running.projectRoot : null,
+    runId: mine && Number.isInteger(running.runId) ? running.runId : null,
   };
 }
 
@@ -129,15 +130,20 @@ export function activate(context) {
 
   const configurationFor = (call) => call?.configuration ?? {};
 
-  const locate = async (call, service) => {
+  const locate = async (call) => {
     const setting = configurationFor(call).doraPath;
-    const assetPath = service?.ok ? service.status?.assetPath : undefined;
-    const found = await findDora(setting, { assetPath });
+    const found = await findDora(setting);
     if (!found) throw coded("DORA_NOT_FOUND", "Dora SSR was not found. Install Dora 1.10.2 or later, or set its executable in the Dora plugin's settings.");
     return found;
   };
 
   const service = (call, options = {}) => readServiceStatus({ ...options, signal: signalFor(call) });
+
+  const assertServiceIdentity = (found, status) => {
+    if (found.version && status?.version && serviceVersionDiffers(found.version, status.version)) {
+      throw coded("DORA_SERVICE_UNTRUSTED", `The service at ${DORA_URL} reports ${status.version}, but ${found.executable} is ${found.version}. Another Dora or program may own port 8866; refusing to use it.`);
+    }
+  };
 
   // The preview's automatic builds and the agent's export share one folder, so
   // they take turns instead of writing the same stage at once.
@@ -150,8 +156,7 @@ export function activate(context) {
 
   const build = async (call) => {
     const project = needFolder();
-    const before = await service(call);
-    const found = await locate(call, before);
+    const found = await locate(call);
     const runtime = await runtimeInfo(found, configurationFor(call));
     if (!runtime.info) throw coded(runtime.problem?.code ?? "DORA_WEB_RUNTIME_MISSING", runtime.problem?.message ?? "Dora's Web runtime is missing.");
     return packWeb({
@@ -175,7 +180,7 @@ export function activate(context) {
     const current = await service(call);
     let found;
     try {
-      found = await locate(call, current);
+      found = await locate(call);
     } catch {
       found = null;
     }
@@ -192,7 +197,9 @@ export function activate(context) {
     if (found?.backend === "d3d12" && !current.ok) {
       problems.push(problem("DORA_NATIVE_CRASH_HINT", "This is Dora's D3D12 build and its service is unavailable. Some integrated GPUs crash it at startup (0xC0000005); install the official windows-x64-opengl package and set doraPath to it."));
     }
-    const running = runningSummary(serviceStatus?.running);
+    const foreignRunning = Boolean(folder && serviceStatus?.running?.running && !sameProject(serviceStatus.running, folder));
+    if (foreignRunning) problems.push(problem("DORA_OTHER_PROJECT_RUNNING", "Another project is running in Dora. Stop it before running this project or reading its log."));
+    const running = runningSummary(serviceStatus?.running, folder);
     return {
       ok: Boolean(found && runtime.info),
       executable: found?.executable ?? null,
@@ -211,18 +218,22 @@ export function activate(context) {
 
   context.registerTool("dora_build", async (input, call) => {
     const project = needFolder();
-    const before = await service(call);
-    const found = await locate(call, before);
+    await assertNoProjectLinks(project);
+    const found = await locate(call);
+    const current = await service(call, { fresh: true });
+    if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service did not answer.");
+    assertServiceIdentity(found, current.status);
     const args = ["build", "-p", project];
     if (input?.lang) args.push("--lang", input.lang);
     if (input?.file) {
       const relative = input.file.replaceAll("\\", "/");
       safeRelativePath(relative);
+      await assertNoLinks(project, relative);
       args.push("-f", path.join(project, ...relative.split("/")));
     }
     let result;
     try {
-      result = await runCli(found.executable, args, { cwd: project, timeoutMs: 600_000, signal: signalFor(call), onOutput: call?.progress });
+      result = await exclusive(() => runCli(found.executable, args, { cwd: project, timeoutMs: 600_000, signal: signalFor(call), onOutput: call?.progress }));
     } catch (cause) {
       if (codeOf(cause) === "DORA_CLI_TIMEOUT") throw cause;
       if (messageOf(cause) === "Stopped") throw cause;
@@ -232,7 +243,7 @@ export function activate(context) {
     if (result.exitCode === 0) {
       return { ok: true, built: true, exitCode: 0, output: result.output, errors: [] };
     }
-    if (/No supported source files found/i.test(result.output)) {
+    if (!input?.file && (!input?.lang || input.lang === "all") && /No supported source files found/i.test(result.output)) {
       return {
         ok: true,
         built: false,
@@ -251,6 +262,7 @@ export function activate(context) {
 
   context.registerTool("dora_ts_install", async (input, call) => {
     const project = needFolder();
+    await assertNoProjectLinks(project);
     const tsconfig = path.join(project, "tsconfig.json");
     const api = path.join(project, "API");
     const hasTsconfig = await lstat(tsconfig).then((value) => value.isFile()).catch(() => false);
@@ -261,8 +273,9 @@ export function activate(context) {
     }
     const current = await service(call);
     if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service is needed to install TypeScript types.");
-    const found = await locate(call, current);
-    const result = await runCli(found.executable, ["ts", "install", "-p", project], { cwd: project, timeoutMs: 300_000, signal: signalFor(call), onOutput: call?.progress }).catch((cause) => {
+    const found = await locate(call);
+    assertServiceIdentity(found, current.status);
+    const result = await exclusive(() => runCli(found.executable, ["ts", "install", "-p", project], { cwd: project, timeoutMs: 300_000, signal: signalFor(call), onOutput: call?.progress })).catch((cause) => {
       if (messageOf(cause) === "Stopped") throw cause;
       throw coded(codeOf(cause) ?? "DORA_TS_INSTALL_FAILED", messageOf(cause).replace(/^DORA_[A-Z_]+:\s*/, ""));
     });
@@ -274,8 +287,15 @@ export function activate(context) {
   });
 
   context.registerTool("dora_log", async (input, call) => {
+    const project = needFolder();
     const count = Number.isInteger(input?.count) ? input.count : 200;
     if (count < 1 || count > 500) throw coded("DORA_CLI_FAILED", "count must be between 1 and 500.");
+    const current = await service(call, { fresh: true });
+    if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service did not answer.");
+    const running = current.status?.running;
+    if (!running?.running || !sameProject(running, project)) {
+      throw coded("DORA_LOG_REFUSED", "Dora's log is engine-wide and is only returned while this project's game is running. Start it with dora_run first.");
+    }
     const response = await postJson("/log", { count }, { timeoutMs: 10_000, signal: signalFor(call) });
     if (response?.success !== true) throw coded("DORA_CLI_FAILED", `Dora could not read its log: ${response?.message ?? "unknown error"}`);
     return { ok: true, log: tailBytes(String(response.log ?? ""), LOG_TAIL_BYTES) };
@@ -325,6 +345,8 @@ export function activate(context) {
     if (before.status?.running?.running && !sameProject(before.status.running, project)) {
       throw coded("DORA_RUN_REFUSED", "Another project is running in Dora; stop it there first. This plugin will not replace another project's game.");
     }
+    const found = await locate(call);
+    assertServiceIdentity(found, before.status);
     const result = await postJson("/run", {
       file: `${posixPath(project)}/__dora_project_root_search__.lua`,
       asProj: true,
@@ -332,19 +354,24 @@ export function activate(context) {
     }, { timeoutMs: 30_000, signal: signalFor(call) });
     if (result?.success !== true) throw coded("DORA_RUN_FAILED", `Dora refused the run request: ${result?.message ?? result?.err ?? "unknown error"}`);
     let runId;
+    let owned = false;
     try {
       const after = await service(call, { fresh: true });
-      if (after.ok && sameProject(after.status?.running, project) && Number.isInteger(after.status.running.runId)) runId = after.status.running.runId;
+      if (after.ok && sameProject(after.status?.running, project)) {
+        owned = true;
+        if (Number.isInteger(after.status.running.runId)) runId = after.status.running.runId;
+      }
     } catch {
       // The request was accepted; the next status is diagnostics only.
     }
     let detail = "Dora accepted the run request; read dora_log for load errors.";
-    try {
-      const log = await postJson("/log", { count: 20 }, { timeoutMs: 10_000, signal: signalFor(call) });
-      const lines = String(log?.log ?? "").split(/\r?\n/).filter((line) => line.trim());
-      if (lines.length && /\[error\]|Stack Traceback|Error:/i.test(lines[lines.length - 1])) detail += " The log ends with an error; it may be from an earlier run. Read dora_log.";
-    } catch {
-      // A missing log does not change whether Dora accepted the run.
+    if (owned) {
+      try {
+        const log = await postJson("/log", { count: 20 }, { timeoutMs: 10_000, signal: signalFor(call) });
+        if (errorLines(String(log?.log ?? "")).length) detail += " The log contains an error; read dora_log.";
+      } catch {
+        // A missing log does not change whether Dora accepted the run.
+      }
     }
     return {
       ok: true,
@@ -381,7 +408,7 @@ export function activate(context) {
     const current = await service(call);
     let found;
     try {
-      found = await locate(call, current);
+      found = await locate(call);
     } catch {
       found = null;
     }
