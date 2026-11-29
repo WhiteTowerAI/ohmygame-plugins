@@ -50,7 +50,7 @@ export function sha256(value) {
 }
 
 export function fail(code, message) {
-  return new Error(`${code}: ${message}`);
+  return Object.assign(new Error(`${code}: ${message}`), { code });
 }
 
 function sourceFile(sourceDir, name) {
@@ -81,7 +81,7 @@ async function readRuntimeFile(sourceDir, name) {
 }
 
 /** Reads runtime.json.gz (or runtime.json for a hand-made fixture) and checks its shape. */
-export async function readRuntimeJson(sourceDir) {
+async function readRuntimeJson(sourceDir) {
   const compressed = path.join(sourceDir, "runtime.json.gz");
   const plain = path.join(sourceDir, "runtime.json");
   let raw;

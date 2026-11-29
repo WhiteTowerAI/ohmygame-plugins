@@ -2,13 +2,15 @@
 // tools that use the person's already-open Dora, and the two explicit
 // native-engine commands. Builds are pure file work plus Dora's CLI.
 
-import { readdir, lstat, stat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import {
   DORA_URL,
   clearServiceCache,
   coded,
+  errorCode,
   errorLines,
+  errorMessage,
   findDora,
   postJson,
   readServiceStatus,
@@ -23,44 +25,13 @@ import { inspectRuntime } from "./runtime.mjs";
 import { WEB_BUILD_FOLDER, WEB_ENTRY, assertNoLinks, assertNoProjectLinks, exportStats, packWeb, safeRelativePath } from "./pack.mjs";
 
 const LOG_TAIL_BYTES = 200 * 1024;
-
-function messageOf(cause) {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-function codeOf(cause) {
-  const message = messageOf(cause);
-  const match = /^(DORA_[A-Z_]+):/.exec(message);
-  return match ? match[1] : undefined;
-}
+const NOT_FOUND = "Dora SSR was not found. Install Dora 1.10.2 or later, or set its executable in the Dora plugin's settings.";
 
 function problem(code, message) {
   return { code, message };
 }
 
-async function listFiles(directory, prefix = "") {
-  const result = [];
-  let entries;
-  try {
-    entries = await readdir(directory, { withFileTypes: true });
-  } catch {
-    return result;
-  }
-  for (const entry of entries) {
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const absolute = path.join(directory, entry.name);
-    if (entry.isDirectory()) result.push(...(await listFiles(absolute, relative)));
-    else if (entry.isFile()) result.push({ path: relative, absolute });
-  }
-  return result;
-}
-
-async function apiStats(folder) {
-  const files = (await listFiles(path.join(folder, "API"))).filter((file) => file.path.endsWith(".d.ts"));
-  let bytes = 0;
-  for (const file of files) bytes += (await stat(file.absolute)).size;
-  return { files: files.length, bytes };
-}
+const apiStats = (project) => exportStats(path.join(project, "API"), { filter: (name) => name.endsWith(".d.ts"), ignoreErrors: true });
 
 function runningSummary(running, folder) {
   if (!running || typeof running !== "object") return null;
@@ -101,7 +72,7 @@ async function runtimeInfo(found, configuration) {
     const info = await inspectRuntime({ sourceDir, includeGodot: configuration?.includeGodotRuntime === true });
     return { sourceDir, info, problem: null };
   } catch (cause) {
-    return { sourceDir, info: null, problem: problem(codeOf(cause) ?? "DORA_WEB_RUNTIME_MISSING", messageOf(cause).replace(/^DORA_[A-Z_]+:\s*/, "")) };
+    return { sourceDir, info: null, problem: problem(errorCode(cause) ?? "DORA_WEB_RUNTIME_MISSING", errorMessage(cause)) };
   }
 }
 
@@ -133,11 +104,28 @@ export function activate(context) {
   const locate = async (call) => {
     const setting = configurationFor(call).doraPath;
     const found = await findDora(setting);
-    if (!found) throw coded("DORA_NOT_FOUND", "Dora SSR was not found. Install Dora 1.10.2 or later, or set its executable in the Dora plugin's settings.");
+    if (!found) throw coded("DORA_NOT_FOUND", NOT_FOUND);
     return found;
   };
 
   const service = (call, options = {}) => readServiceStatus({ ...options, signal: signalFor(call) });
+
+  const requireService = async (call, options, message = "Dora's local service did not answer.") => {
+    const current = await service(call, options);
+    if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? message);
+    return current;
+  };
+
+  const inspectProject = async (call) => {
+    const current = await service(call);
+    let found;
+    try {
+      found = await locate(call);
+    } catch {
+      found = null;
+    }
+    return { current, found, runtime: await runtimeInfo(found, configurationFor(call)) };
+  };
 
   const assertServiceIdentity = (found, status) => {
     if (found.version && status?.version && serviceVersionDiffers(found.version, status.version)) {
@@ -177,16 +165,9 @@ export function activate(context) {
   });
 
   context.registerTool("dora_status", async (_input, call) => {
-    const current = await service(call);
-    let found;
-    try {
-      found = await locate(call);
-    } catch {
-      found = null;
-    }
-    const runtime = await runtimeInfo(found, configurationFor(call));
+    const { current, found, runtime } = await inspectProject(call);
     const problems = [];
-    if (!found) problems.push(problem("DORA_NOT_FOUND", "Dora SSR was not found. Install Dora 1.10.2 or later, or set its executable in the Dora plugin's settings."));
+    if (!found) problems.push(problem("DORA_NOT_FOUND", NOT_FOUND));
     else for (const item of found.problems ?? []) problems.push(item);
     if (runtime.problem) problems.push(runtime.problem);
     if (!current.ok) problems.push(problem(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service did not answer."));
@@ -220,8 +201,7 @@ export function activate(context) {
     const project = needFolder();
     await assertNoProjectLinks(project);
     const found = await locate(call);
-    const current = await service(call, { fresh: true });
-    if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service did not answer.");
+    const current = await requireService(call, { fresh: true });
     assertServiceIdentity(found, current.status);
     const args = ["build", "-p", project];
     if (input?.lang) args.push("--lang", input.lang);
@@ -235,10 +215,10 @@ export function activate(context) {
     try {
       result = await exclusive(() => runCli(found.executable, args, { cwd: project, timeoutMs: 600_000, signal: signalFor(call), onOutput: call?.progress }));
     } catch (cause) {
-      if (codeOf(cause) === "DORA_CLI_TIMEOUT") throw cause;
-      if (messageOf(cause) === "Stopped") throw cause;
-      if (/Request failed|connection closed|ECONNREFUSED/i.test(messageOf(cause))) throw coded("DORA_SERVICE_UNAVAILABLE", "Dora's local service is needed for this build. Open Dora, then try again.");
-      throw coded(codeOf(cause) ?? "DORA_BUILD_FAILED", messageOf(cause).replace(/^DORA_[A-Z_]+:\s*/, ""));
+      if (errorCode(cause) === "DORA_CLI_TIMEOUT") throw cause;
+      if (errorMessage(cause) === "Stopped") throw cause;
+      if (/Request failed|connection closed|ECONNREFUSED/i.test(errorMessage(cause))) throw coded("DORA_SERVICE_UNAVAILABLE", "Dora's local service is needed for this build. Open Dora, then try again.");
+      throw coded(errorCode(cause) ?? "DORA_BUILD_FAILED", errorMessage(cause));
     }
     if (result.exitCode === 0) {
       return { ok: true, built: true, exitCode: 0, output: result.output, errors: [] };
@@ -271,13 +251,12 @@ export function activate(context) {
       const stats = await apiStats(project);
       return { ok: true, installed: false, tsconfig, apiFiles: stats.files, bytes: stats.bytes, output: "", errors: [], reason: "Already installed" };
     }
-    const current = await service(call);
-    if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service is needed to install TypeScript types.");
+    const current = await requireService(call, {}, "Dora's local service is needed to install TypeScript types.");
     const found = await locate(call);
     assertServiceIdentity(found, current.status);
     const result = await exclusive(() => runCli(found.executable, ["ts", "install", "-p", project], { cwd: project, timeoutMs: 300_000, signal: signalFor(call), onOutput: call?.progress })).catch((cause) => {
-      if (messageOf(cause) === "Stopped") throw cause;
-      throw coded(codeOf(cause) ?? "DORA_TS_INSTALL_FAILED", messageOf(cause).replace(/^DORA_[A-Z_]+:\s*/, ""));
+      if (errorMessage(cause) === "Stopped") throw cause;
+      throw coded(errorCode(cause) ?? "DORA_TS_INSTALL_FAILED", errorMessage(cause));
     });
     if (result.exitCode !== 0) {
       throw coded("DORA_TS_INSTALL_FAILED", `Dora's TypeScript install failed (exit ${result.exitCode}). Open Dora, then try again; force:true rewrites tsconfig.json.\n${tail(result.errors.join("\n") || result.output, 2_000)}`);
@@ -290,8 +269,7 @@ export function activate(context) {
     const project = needFolder();
     const count = Number.isInteger(input?.count) ? input.count : 200;
     if (count < 1 || count > 500) throw coded("DORA_CLI_FAILED", "count must be between 1 and 500.");
-    const current = await service(call, { fresh: true });
-    if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service did not answer.");
+    const current = await requireService(call, { fresh: true });
     const running = current.status?.running;
     if (!running?.running || !sameProject(running, project)) {
       throw coded("DORA_LOG_REFUSED", "Dora's log is engine-wide and is only returned while this project's game is running. Start it with dora_run first.");
@@ -340,8 +318,7 @@ export function activate(context) {
 
   context.registerTool("dora_run", async (_input, call) => {
     const project = needFolder();
-    const before = await service(call, { fresh: true });
-    if (!before.ok) throw coded(before.code ?? "DORA_SERVICE_UNAVAILABLE", before.message ?? "Dora's local service did not answer.");
+    const before = await requireService(call, { fresh: true });
     if (before.status?.running?.running && !sameProject(before.status.running, project)) {
       throw coded("DORA_RUN_REFUSED", "Another project is running in Dora; stop it there first. This plugin will not replace another project's game.");
     }
@@ -385,8 +362,7 @@ export function activate(context) {
 
   const stopNow = async (call) => {
     const project = needFolder();
-    const current = await service(call, { fresh: true });
-    if (!current.ok) throw coded(current.code ?? "DORA_SERVICE_UNAVAILABLE", current.message ?? "Dora's local service did not answer.");
+    const current = await requireService(call, { fresh: true });
     const running = current.status?.running;
     if (!running?.running) return { ok: true, stopped: false, reason: "No running project." };
     if (!sameProject(running, project)) return { ok: true, stopped: false, code: "DORA_STOP_REFUSED", reason: "Another project's game is running" };
@@ -405,13 +381,7 @@ export function activate(context) {
 
   context.registerCommand("settingsStatus", async (input, call) => {
     const zh = String(input?.locale ?? "").toLowerCase().startsWith("zh");
-    const current = await service(call);
-    let found;
-    try {
-      found = await locate(call);
-    } catch {
-      found = null;
-    }
+    const { current, found, runtime } = await inspectProject(call);
     if (!found) {
       return {
         message: tail(zh ? "未找到 Dora SSR。请安装 Dora 1.10.2 或更高版本，或在设置中指定可执行文件。" : "Dora SSR was not found. Install Dora 1.10.2 or later, or set its executable here.", 500),
@@ -419,7 +389,6 @@ export function activate(context) {
         actions: [],
       };
     }
-    const runtime = await runtimeInfo(found, configurationFor(call));
     const message = `Dora ${found.version ?? "?"} (${found.backend ?? "?"}) - ${found.executable}`;
     if (!runtime.info) {
       return {

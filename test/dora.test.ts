@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,8 +32,32 @@ async function temp(prefix = "dora-test-"): Promise<string> {
   return folder;
 }
 
-function hash(value: string | Buffer): string {
-  return createHash("sha256").update(value).digest("hex");
+type Handler = (input: unknown, call: unknown) => Promise<unknown>;
+
+async function trySymlink(target: string, link: string, kind: "dir" | "file" = "dir"): Promise<boolean> {
+  try {
+    await symlink(target, link, process.platform === "win32" ? (kind === "dir" ? "junction" : "file") : kind);
+    return true;
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "EPERM") return false;
+    throw cause;
+  }
+}
+
+function activatePlugin(folder: string, root: string, executable: string, progress: string[] = []) {
+  const tools = new Map<string, Handler>();
+  const commands = new Map<string, Handler>();
+  let buildWeb: Handler | undefined;
+  activate({
+    project: { folder },
+    dataFolder: path.join(root, "data"),
+    onDispose: () => {},
+    registerTool: (name: string, handler: Handler) => tools.set(name, handler),
+    registerCommand: (name: string, handler: Handler) => commands.set(name, handler),
+    registerProjectType: (_id: string, definition: { buildWeb: Handler }) => { buildWeb = definition.buildWeb; },
+  } as never);
+  const call = { configuration: { doraPath: executable }, signal: new AbortController().signal, progress: (line: string) => progress.push(line) };
+  return { tools, commands, buildWeb, call };
 }
 
 interface RuntimeOptions {
@@ -67,7 +90,7 @@ async function runtimeFixture(root: string, options: RuntimeOptions = {}): Promi
   };
   const meta: Record<string, { size: number; sha256: string }> = {};
   for (const [name, bytes] of Object.entries(files)) {
-    meta[name] = { size: bytes.length, sha256: hash(bytes) };
+    meta[name] = { size: bytes.length, sha256: sha256(bytes) };
     const target = path.join(source, ...name.split("/"));
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, name.endsWith(".json") || name.endsWith(".js") || name.endsWith(".png") || name.endsWith(".txt") ? bytes : gzipSync(bytes));
@@ -159,12 +182,7 @@ describe("Dora discovery and service", () => {
     const root = await temp();
     const fake = await fakeDora(root);
     const link = path.join(root, "dora-link");
-    try {
-      await symlink(fake.executable, link);
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
-      throw cause;
-    }
+    if (!(await trySymlink(fake.executable, link, "file"))) return;
     const found = await findDora(link, { platform: process.platform === "win32" ? "win32" : "linux", env: {}, home: root });
     assert.equal(found?.executable, await realpath(fake.executable));
     assert.equal(found?.version, "1.10.2");
@@ -329,13 +347,10 @@ describe("Dora Web build", () => {
     const outside = path.join(root, "outside");
     await mkdir(outside);
     await writeFile(path.join(outside, "x"), "x");
-    try {
-      await symlink(outside, path.join(folder, "linked"), process.platform === "win32" ? "junction" : "dir");
+    if (await trySymlink(outside, path.join(folder, "linked"))) {
       await assert.rejects(packWeb({ folder, webPlayerDir: source }), /DORA_LINK_REFUSED/);
       await assert.rejects(assertNoProjectLinks(folder), /DORA_LINK_REFUSED/);
       await rm(path.join(folder, "linked"), { recursive: true, force: true });
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code !== "EPERM") throw cause;
     }
     for (const value of ["../x", "/x", "a\\b", "\u0000", "a/../b"]) assert.throws(() => safeRelativePath(value), /DORA_INVALID_PATH/);
     if (process.platform !== "win32") {
@@ -397,15 +412,10 @@ describe("Dora Web build", () => {
     const deps = path.join(root, "deps");
     await mkdir(deps);
     await writeFile(path.join(deps, "keep.js"), "x");
-    try {
-      await rm(path.join(folder, "node_modules"), { recursive: true, force: true });
-      await symlink(deps, path.join(folder, "node_modules"), process.platform === "win32" ? "junction" : "dir");
-      await mkdir(path.join(folder, "pkg"));
-      await symlink(deps, path.join(folder, "pkg", "node_modules"), process.platform === "win32" ? "junction" : "dir");
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
-      throw cause;
-    }
+    await rm(path.join(folder, "node_modules"), { recursive: true, force: true });
+    if (!(await trySymlink(deps, path.join(folder, "node_modules")))) return;
+    await mkdir(path.join(folder, "pkg"));
+    if (!(await trySymlink(deps, path.join(folder, "pkg", "node_modules")))) return;
     const files = await collectProjectFiles(folder);
     assert.ok(!files.some((file: { path: string }) => file.path.includes("node_modules")));
     await assertNoProjectLinks(folder);
@@ -417,12 +427,7 @@ describe("Dora Web build", () => {
     await projectFixture(folder);
     const deps = path.join(root, "deps");
     await mkdir(deps);
-    try {
-      await symlink(deps, path.join(folder, "build"), process.platform === "win32" ? "junction" : "dir");
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
-      throw cause;
-    }
+    if (!(await trySymlink(deps, path.join(folder, "build")))) return;
     await assert.rejects(assertNoProjectLinks(folder), /DORA_LINK_REFUSED/);
     await assert.rejects(assertNoLinks(folder, "build/evil.ts"), /DORA_LINK_REFUSED/);
   });
@@ -435,12 +440,7 @@ describe("Dora Web build", () => {
       const folder = path.join(root, parent.replace(".", "dot-"));
       await projectFixture(folder);
       await mkdir(path.join(folder, parent), { recursive: true });
-      try {
-        await symlink(deps, path.join(folder, parent, "link"), process.platform === "win32" ? "junction" : "dir");
-      } catch (cause) {
-        if ((cause as NodeJS.ErrnoException).code === "EPERM") return;
-        throw cause;
-      }
+      if (!(await trySymlink(deps, path.join(folder, parent, "link")))) return;
       await assert.rejects(assertNoProjectLinks(folder), /DORA_LINK_REFUSED/);
     }
   });
@@ -591,19 +591,8 @@ describe("Dora tools", () => {
       if (route === "/doc/read") return new Response(JSON.stringify({ success: true, content: "Node API" }));
       return new Response(JSON.stringify({ success: true, echo: body }));
     }) as typeof fetch;
-    const tools = new Map<string, (input: unknown, call: unknown) => Promise<unknown>>();
-    const commands = new Map<string, (input: unknown, call: unknown) => Promise<unknown>>();
-    let buildWeb: ((input: unknown, call: unknown) => Promise<unknown>) | undefined;
-    activate({
-      project: { folder: project },
-      dataFolder: path.join(root, "data"),
-      onDispose: () => {},
-      registerTool: (name: string, handler: (input: unknown, call: unknown) => Promise<unknown>) => tools.set(name, handler),
-      registerCommand: (name: string, handler: (input: unknown, call: unknown) => Promise<unknown>) => commands.set(name, handler),
-      registerProjectType: (_id: string, definition: { buildWeb: (input: unknown, call: unknown) => Promise<unknown> }) => { buildWeb = definition.buildWeb; },
-    } as never);
     const progress: string[] = [];
-    const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: (line: string) => progress.push(line) };
+    const { tools, commands, buildWeb, call } = activatePlugin(project, root, fake.executable, progress);
     const status = await tools.get("dora_status")!({}, call);
     valid("status-output", status);
     assert.equal((status as { webRuntime: { files: number } }).webRuntime.files, 6);
@@ -664,16 +653,7 @@ describe("Dora tools", () => {
       if (route === "/status") return new Response(JSON.stringify({ version: "1.10.2.12", running: { running: true, projectRoot: path.join(root, "other"), runId: 1 } }));
       return new Response(JSON.stringify({ success: true }));
     }) as typeof fetch;
-    const tools = new Map<string, (input: unknown, call: unknown) => Promise<unknown>>();
-    activate({
-      project: { folder: project },
-      dataFolder: path.join(root, "data"),
-      onDispose: () => {},
-      registerTool: (name: string, handler: (input: unknown, call: unknown) => Promise<unknown>) => tools.set(name, handler),
-      registerCommand: () => {},
-      registerProjectType: () => {},
-    } as never);
-    const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: () => {} };
+    const { tools, call } = activatePlugin(project, root, fake.executable);
     const status = await tools.get("dora_status")!({}, call);
     valid("status-output", status);
     assert.equal((status as { service: { running: { projectRoot: string | null } } }).service.running.projectRoot, null);
@@ -696,16 +676,7 @@ describe("Dora tools", () => {
       if (route === "/status") return new Response(JSON.stringify({ success: true, version: "9.9.9", running: { running: false } }));
       return new Response(JSON.stringify({ success: true }));
     }) as typeof fetch;
-    const tools = new Map<string, (input: unknown, call: unknown) => Promise<unknown>>();
-    activate({
-      project: { folder: project },
-      dataFolder: path.join(root, "data"),
-      onDispose: () => {},
-      registerTool: (name: string, handler: (input: unknown, call: unknown) => Promise<unknown>) => tools.set(name, handler),
-      registerCommand: () => {},
-      registerProjectType: () => {},
-    } as never);
-    const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: () => {} };
+    const { tools, call } = activatePlugin(project, root, fake.executable);
     await assert.rejects(tools.get("dora_build")!({ lang: "all" }, call), /DORA_SERVICE_UNTRUSTED/);
     await assert.rejects(tools.get("dora_run")!({}, call), /DORA_SERVICE_UNTRUSTED/);
   });
@@ -725,16 +696,7 @@ describe("Dora tools", () => {
       if (route === "/log") return new Response(JSON.stringify({ success: true, log: "[info] start\\n[error] bad entry" }));
       return new Response(JSON.stringify({ success: true }));
     }) as typeof fetch;
-    const tools = new Map<string, (input: unknown, call: unknown) => Promise<unknown>>();
-    activate({
-      project: { folder: project },
-      dataFolder: path.join(root, "data"),
-      onDispose: () => {},
-      registerTool: (name: string, handler: (input: unknown, call: unknown) => Promise<unknown>) => tools.set(name, handler),
-      registerCommand: () => {},
-      registerProjectType: () => {},
-    } as never);
-    const call = { configuration: { doraPath: fake.executable }, signal: new AbortController().signal, progress: () => {} };
+    const { tools, call } = activatePlugin(project, root, fake.executable);
 
     const status = await tools.get("dora_status")!({}, call);
     valid("status-output", status);

@@ -7,15 +7,27 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export const DORA_PORT = 8866;
+const DORA_PORT = 8866;
 export const DORA_URL = `http://127.0.0.1:${DORA_PORT}`;
-export const OUTPUT_MAX_CHARS = 40_000;
+const OUTPUT_MAX_CHARS = 40_000;
 export const MAX_RESPONSE_BYTES = 1024 * 1024;
 const STATUS_CACHE_MS = 2_000;
 
 /** An error whose stable code the tools and documentation agree on. */
 export function coded(code, message) {
   return Object.assign(new Error(`${code}: ${message}`), { code });
+}
+
+/** The stable DORA_* code on an error, from `.code` or its `CODE: message`. */
+export function errorCode(cause) {
+  if (typeof cause?.code === "string" && /^DORA_[A-Z_]+$/.test(cause.code)) return cause.code;
+  const match = cause instanceof Error ? /^(DORA_[A-Z_]+):/.exec(cause.message) : null;
+  return match ? match[1] : undefined;
+}
+
+/** The message without the `DORA_*: ` prefix callers add when they throw. */
+export function errorMessage(cause) {
+  return (cause instanceof Error ? cause.message : String(cause)).replace(/^DORA_[A-Z_]+:\s*/, "");
 }
 
 function variable(env, name) {
@@ -184,9 +196,8 @@ export async function postJson(route, body, { timeoutMs = 5_000, fetchImpl = fet
   const stop = () => controller.abort();
   signal?.addEventListener("abort", stop, { once: true });
   const unavailable = (cause) => {
-    if (typeof cause?.code === "string" && /^DORA_[A-Z_]+$/.test(cause.code)) return cause;
-    const inner = cause instanceof Error && cause.message.match(/^(DORA_[A-Z_]+):\s*([\s\S]*)$/);
-    if (inner) return coded(inner[1], inner[2]);
+    const code = errorCode(cause);
+    if (code) return coded(code, errorMessage(cause));
     return coded(
       "DORA_SERVICE_UNAVAILABLE",
       `Dora's local service at ${DORA_URL} did not answer. Open Dora, then try again. (${cause instanceof Error ? cause.message : String(cause)})`,
@@ -272,11 +283,7 @@ export async function readServiceStatus({ fresh = false, fetchImpl = fetch, sign
     value = { ok: true, status };
     if (!fresh) statusCache = { at: Date.now(), value };
   } catch (cause) {
-    const prefix = typeof cause?.message === "string" && cause.message.match(/^(DORA_[A-Z_]+):/);
-    const code = typeof cause?.code === "string" && /^DORA_[A-Z_]+$/.test(cause.code) ? cause.code : prefix?.[1] ?? "DORA_SERVICE_UNAVAILABLE";
-    // Callers prefix the code again when they throw, so keep it out of the message.
-    const message = cause instanceof Error ? cause.message : String(cause);
-    value = { ok: false, code, message: message.replace(/^DORA_[A-Z_]+:\s*/, "") };
+    value = { ok: false, code: errorCode(cause) ?? "DORA_SERVICE_UNAVAILABLE", message: errorMessage(cause) };
   }
   return value;
 }

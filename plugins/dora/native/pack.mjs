@@ -14,7 +14,7 @@ import { copyRuntime, fail, materializeRuntime, sha256 } from "./runtime.mjs";
 
 export const WEB_BUILD_FOLDER = ".ohmygame/build/web";
 export const WEB_ENTRY = "player.html";
-export const GAME_ENTRY = "init.lua";
+const GAME_ENTRY = "init.lua";
 
 const LIMIT_FILES = 4096;
 const LIMIT_FILE_BYTES = 64 * 1024 * 1024;
@@ -33,15 +33,6 @@ const SOURCE_ENTRIES = ["init.ts", "init.tsx", "init.yue", "init.tl", "init.xml"
 
 const MB = (bytes) => `${(bytes / 1048576).toFixed(1)} MiB`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function exists(file) {
-  try {
-    await lstat(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Refuses a path whose existing parts include a link, so nothing leaves the project. */
 export async function assertNoLinks(folder, relative) {
@@ -249,21 +240,28 @@ async function copyAndHash(file, target) {
   return { sha256: hash.digest("hex"), size };
 }
 
-async function walkAll(directory, prefix = "") {
+async function walkAll(directory, prefix = "", ignoreErrors = false) {
   const result = [];
-  const entries = await readdir(directory, { withFileTypes: true });
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (cause) {
+    if (ignoreErrors) return result;
+    throw cause;
+  }
   for (const entry of entries) {
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
     const absolute = path.join(directory, entry.name);
-    if (entry.isDirectory()) result.push(...(await walkAll(absolute, relative)));
+    if (entry.isDirectory()) result.push(...(await walkAll(absolute, relative, ignoreErrors)));
     else if (entry.isFile()) result.push({ path: relative, absolute });
   }
   return result;
 }
 
-export async function exportStats(directory) {
-  const files = await walkAll(directory);
-  const bytes = (await Promise.all(files.map(async (file) => (await stat(file.absolute)).size))).reduce((sum, size) => sum + size, 0);
+export async function exportStats(directory, { filter, ignoreErrors = false } = {}) {
+  const files = (await walkAll(directory, "", ignoreErrors)).filter((file) => !filter || filter(file.path));
+  let bytes = 0;
+  for (const file of files) bytes += (await stat(file.absolute)).size;
   return { files: files.length, bytes };
 }
 
@@ -474,7 +472,6 @@ export function packWeb(options = {}) {
 }
 
 async function packWebUnlocked({ folder, webPlayerDir, configuration = {}, dataFolder, progress, signal } = {}) {
-  if (!folder) throw new Error("The Dora plugin works in a project");
   if (!webPlayerDir) throw fail("DORA_WEB_RUNTIME_MISSING", "Dora's www/web-player folder was not found. Set Dora executable to a complete Dora 1.10.2+ package.");
   const target = path.join(folder, WEB_BUILD_FOLDER);
   const buildDirectory = path.dirname(target);
