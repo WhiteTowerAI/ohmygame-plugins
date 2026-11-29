@@ -674,6 +674,14 @@ describe("pixelfx assistant", () => {
     assert.ok(!/[一-鿿]/.test(prompt));
     for (const locale of ["en", "zh-CN"]) for (const [, chip] of TEXT[locale].agent.chips) assert.ok(!/[一-鿿]/.test(chip));
   });
+
+  it("answers its buttons' clicks itself, as a panel's page can't submit forms", async () => {
+    const panel = fileURLToPath(new URL("../plugins/pixelfx/panel/", import.meta.url));
+    for (const file of (await readdir(panel)).filter((name) => /\.(js|html)$/.test(name))) {
+      const source = await readFile(path.join(panel, file), "utf8");
+      assert.ok(!/type: "submit"|type="submit"|"submit"/.test(source), file);
+    }
+  });
 });
 
 describe("pixelfx native", () => {

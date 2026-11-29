@@ -103,6 +103,15 @@ function toast(message, tone = "default") {
 }
 
 const errorText = (error) => (error instanceof Error ? error.message : String(error));
+/** A panel's page can't submit forms, so a dialog confirms on its button's click and on Enter in a field. */
+function confirmWith(form, button, confirm) {
+  button.addEventListener("click", confirm);
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.target.tagName !== "INPUT" || event.target.type === "checkbox") return;
+    event.preventDefault();
+    confirm();
+  });
+}
 
 // ---------------------------------------------------------------------------
 // The built-in effects and their names in the panel's language.
@@ -1487,15 +1496,15 @@ function ask({ title, confirm, fields, validate }) {
     });
     const error = el("p", { className: "dialog-error", role: "alert" });
     const cancel = el("button", { type: "button", className: "ctrl-btn", textContent: t.cancel });
+    const ok = el("button", { type: "button", className: "primary-btn", textContent: confirm });
     const form = el("form", { className: "dialog-form" }, [
       el("h2", { className: "insp-heading", textContent: title }),
       ...rows,
       ...extra,
       error,
-      el("div", { className: "dialog-actions" }, [cancel, el("button", { type: "submit", className: "primary-btn", textContent: confirm })]),
+      el("div", { className: "dialog-actions" }, [cancel, ok]),
     ]);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
+    confirmWith(form, ok, () => {
       const values = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.type === "checkbox" ? input.checked : input.value.trim()]));
       const problem = validate?.(values);
       if (problem) {
@@ -2104,16 +2113,16 @@ function askModelSound(list) {
     syncLength();
     select.addEventListener("change", syncLength);
     const cancel = el("button", { type: "button", className: "ctrl-btn", textContent: t.cancel });
+    const ok = el("button", { type: "button", className: "primary-btn", textContent: t.make });
     const form = el("form", { className: "dialog-form" }, [
       el("h2", { className: "insp-heading", textContent: t.makeSound }),
       el("label", { className: "dialog-row", htmlFor: text.id }, [el("span", { textContent: t.makeSoundPrompt }), text]),
       el("label", { className: "dialog-row", htmlFor: select.id }, [el("span", { textContent: t.makeSoundModel }), select]),
       el("label", { className: "dialog-row", htmlFor: length.id }, [el("span", { textContent: t.makeSoundLength }), length]),
       el("p", { className: "dialog-note", textContent: t.makeSoundCost }),
-      el("div", { className: "dialog-actions" }, [cancel, el("button", { type: "submit", className: "primary-btn", textContent: t.make })]),
+      el("div", { className: "dialog-actions" }, [cancel, ok]),
     ]);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
+    confirmWith(form, ok, () => {
       const words = text.value.trim();
       if (!words) return text.focus();
       const model = models[Number(select.value)];

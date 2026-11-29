@@ -87,7 +87,7 @@ export function createDrawer({ host, t, el, root, context, target, snapshot = as
   );
   const list = el("div", { className: "agent-msgs px-sunken", role: "log", ariaLive: "polite" });
   const input = el("textarea", { className: "ctrl-input px-sunken agent-input", rows: 3, placeholder: t.agent.placeholder, ariaLabel: t.agent.placeholder });
-  const send = el("button", { type: "submit", className: "primary-btn agent-send", textContent: t.agent.send });
+  const send = el("button", { type: "button", className: "primary-btn agent-send", textContent: t.agent.send });
   const model = el("select", { className: "ctrl-select agent-model", ariaLabel: t.agent.model });
   const look = el("input", { type: "checkbox", checked: true });
   const lookLabel = el("label", { className: "agent-look", title: t.agent.lookHint }, [look, el("span", { textContent: t.agent.look })]);
@@ -195,8 +195,8 @@ export function createDrawer({ host, t, el, root, context, target, snapshot = as
   }
 
   chat?.subscribe(draw);
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
+  // A panel's page can't submit forms, so the button answers its own click.
+  send.addEventListener("click", () => {
     if (chat?.state.status === "running") chat.stop();
     else void run(input.value);
   });
