@@ -5,7 +5,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -14,6 +14,10 @@ const VERIFIED = ".verified.json";
 const CACHE_LOCK = ".runtime-lock";
 const CACHE_LOCK_WAIT_MS = 30_000;
 const CACHE_LOCK_STALE_MS = 60_000;
+const MAX_RUNTIME_JSON = 2 * 1024 * 1024;
+const MAX_COMPRESSED_FILE = 64 * 1024 * 1024;
+const MAX_RUNTIME_FILE = 256 * 1024 * 1024;
+const MAX_RUNTIME_TOTAL = 1024 * 1024 * 1024;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -70,14 +74,31 @@ function assertRuntimePath(name) {
   }
 }
 
-async function readRuntimeFile(sourceDir, name) {
+async function readRuntimeFile(sourceDir, name, expected) {
   const source = sourceFile(sourceDir, name);
   try {
-    const raw = await readFile(source.path);
-    return source.compressed ? gunzipSync(raw) : raw;
+    const file = await insideRuntime(sourceDir, source.path);
+    const info = await stat(file);
+    if (!info.isFile() || info.size > (source.compressed ? MAX_COMPRESSED_FILE : expected)) {
+      throw new Error(`it is ${info.size} bytes, which does not match runtime.json`);
+    }
+    const raw = await readFile(file);
+    // runtime.json states the size, so a compressed bomb stops at that bound.
+    return source.compressed ? gunzipSync(raw, { maxOutputLength: Math.max(1, expected) }) : raw;
   } catch (cause) {
     throw fail("DORA_WEB_RUNTIME_INVALID", `Dora's ${name} is missing or unreadable (${cause.message}). Reinstall Dora.`);
   }
+}
+
+/** A runtime must stay inside its installation, even through a link. */
+async function insideRuntime(sourceDir, file) {
+  const root = await realpath(sourceDir).catch(() => sourceDir);
+  const real = await realpath(file).catch(() => file);
+  const relative = path.relative(root, real);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error(`${file} resolves outside ${root}`);
+  }
+  return real;
 }
 
 /** Reads runtime.json.gz (or runtime.json for a hand-made fixture) and checks its shape. */
@@ -85,9 +106,17 @@ async function readRuntimeJson(sourceDir) {
   const compressed = path.join(sourceDir, "runtime.json.gz");
   const plain = path.join(sourceDir, "runtime.json");
   let raw;
-  const source = existsSync(compressed) ? compressed : plain;
+  const compressedRuntime = existsSync(compressed);
+  const source = compressedRuntime ? compressed : plain;
+  const limit = compressedRuntime ? MAX_COMPRESSED_FILE : MAX_RUNTIME_JSON;
+  const target = await insideRuntime(sourceDir, source).catch((cause) => {
+    throw fail("DORA_WEB_RUNTIME_INVALID", `Dora's Web runtime file ${source} resolves outside its installation. Reinstall Dora.`);
+  });
+  if ((await stat(target).then((value) => value.size).catch(() => 0)) > limit) {
+    throw fail("DORA_WEB_RUNTIME_INVALID", `Dora's ${source} is unexpectedly large. Reinstall Dora from an official package.`);
+  }
   try {
-    raw = existsSync(compressed) ? gunzipSync(await readFile(compressed)) : await readFile(plain);
+    raw = compressedRuntime ? gunzipSync(await readFile(target), { maxOutputLength: MAX_RUNTIME_JSON }) : await readFile(target);
   } catch (cause) {
     if (cause.code === "ENOENT") {
       throw fail("DORA_WEB_RUNTIME_MISSING", `Dora's Web runtime is incomplete: ${source} was not found. Use a complete official Dora 1.10.2+ package.`);
@@ -103,12 +132,12 @@ async function readRuntimeJson(sourceDir) {
   } catch {
     throw fail("DORA_WEB_RUNTIME_INVALID", "Dora's runtime.json is not valid JSON. Reinstall Dora from an official package.");
   }
-  if (runtime?.version !== 1 || typeof runtime.engineVersion !== "string" || !/^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/.test(runtime.engineVersion) || !runtime.files || typeof runtime.files !== "object") {
+  if (runtime?.version !== 1 || typeof runtime.engineVersion !== "string" || !/^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/.test(runtime.engineVersion) || !runtime.files || typeof runtime.files !== "object" || Object.keys(runtime.files).length > 2_048) {
     throw fail("DORA_WEB_RUNTIME_INVALID", "Dora's runtime.json has an unsupported shape. Reinstall Dora from an official package.");
   }
   for (const [name, meta] of Object.entries(runtime.files)) {
     assertRuntimePath(name);
-    if (typeof meta?.size !== "number" || meta.size < 0 || typeof meta?.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(meta.sha256)) {
+    if (!Number.isSafeInteger(meta?.size) || meta.size < 0 || meta.size > MAX_RUNTIME_FILE || typeof meta?.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(meta.sha256)) {
       throw fail("DORA_WEB_RUNTIME_INVALID", `Dora's runtime.json has an invalid entry for ${name}. Reinstall Dora.`);
     }
   }
@@ -125,6 +154,7 @@ function filteredRuntime(runtime, includeGodot) {
     throw fail("DORA_WEB_RUNTIME_INVALID", "Dora's runtime.json lists no usable Web runtime files.");
   }
   const bytes = Object.values(kept).reduce((sum, meta) => sum + meta.size, 0);
+  if (bytes > MAX_RUNTIME_TOTAL) throw fail("DORA_WEB_RUNTIME_INVALID", "Dora's Web runtime is unexpectedly large. Reinstall Dora from an official package.");
   return { files: kept, count: Object.keys(kept).length, bytes, godotIncluded: Object.keys(kept).some((name) => name.startsWith("godot/")) };
 }
 
@@ -178,7 +208,7 @@ async function writeRuntime(directory, sourceDir, runtime, kept, signal) {
   await mkdir(directory, { recursive: true });
   for (const [name, meta] of Object.entries(kept)) {
     if (signal?.aborted) throw new Error("Stopped");
-    const bytes = await readRuntimeFile(sourceDir, name);
+    const bytes = await readRuntimeFile(sourceDir, name, meta.size);
     if (bytes.length !== meta.size) {
       throw fail("DORA_WEB_RUNTIME_INVALID", `Dora's ${name} is ${bytes.length} bytes, but runtime.json says ${meta.size}. Reinstall Dora.`);
     }

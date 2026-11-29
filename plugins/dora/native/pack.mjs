@@ -17,6 +17,7 @@ export const WEB_ENTRY = "player.html";
 const GAME_ENTRY = "init.lua";
 
 const LIMIT_FILES = 4096;
+const LIMIT_DEPTH = 128;
 const LIMIT_FILE_BYTES = 64 * 1024 * 1024;
 const LIMIT_TOTAL_BYTES = 256 * 1024 * 1024;
 const LIMIT_MANIFEST_BYTES = 1024 * 1024;
@@ -27,7 +28,7 @@ const RESERVED_DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
 const TEMPLATE = fileURLToPath(new URL("../templates/player.html", import.meta.url));
 const EXCLUDED_ANY_DIRS = new Set(["node_modules"]);
 const EXCLUDED_ROOT_DIRS = new Set(["build", "dist", "target", "vendor", "api", "canvas"]);
-const EXCLUDED_FILES = new Set(["tsconfig.json", "package.json", "package-lock.json", "bun.lock", "bun.lockb", "yarn.lock", "ohmygame.json"]);
+const EXCLUDED_FILES = new Set(["tsconfig.json", "package.json", "package-lock.json", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "yarn.lock", "ohmygame.json"]);
 const EXCLUDED_EXTS = new Set([".ts", ".tsx", ".yue", ".tl", ".xml", ".wa", ".yarn", ".map", ".log", ".pid", ".tmp", ".swp"]);
 const SOURCE_ENTRIES = ["init.ts", "init.tsx", "init.yue", "init.tl", "init.xml"];
 
@@ -56,21 +57,23 @@ export async function assertNoLinks(folder, relative) {
  * `/build/plan` mode "cli"; user folders such as `canvas` and dot-directories
  * Dora still scans must be walked.
  */
-export async function assertNoProjectLinks(folder) {
+export async function assertNoProjectLinks(folder, { api = false } = {}) {
   const CLI_SKIP = new Set([
     ".agent", ".git", ".godot", ".cache", ".build", ".www", ".upload", ".download", ".native-export",
     "node_modules", "CMakeFiles", "API", "build", "dist", "target", "vendor",
   ]);
-  const walk = async (directory) => {
+  if (api) CLI_SKIP.delete("API");
+  const walk = async (directory, depth) => {
+    if (depth > LIMIT_DEPTH) throw fail("DORA_LINK_REFUSED", `${path.relative(folder, directory)} nests too deep; Dora's CLI is not run on it.`);
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const absolute = path.join(directory, entry.name);
       const stats = await lstat(absolute);
       if (stats.isSymbolicLink() && entry.name !== "node_modules") throw fail("DORA_LINK_REFUSED", `${path.relative(folder, absolute)} is a link; Dora writes only inside the project.`);
       if (!stats.isDirectory() || CLI_SKIP.has(entry.name)) continue;
-      await walk(absolute);
+      await walk(absolute, depth + 1);
     }
   };
-  await walk(folder);
+  await walk(folder, 0);
 }
 
 /** A relative POSIX path that the Web runtime and the static server accept. */
@@ -140,6 +143,7 @@ export async function collectProjectFiles(folder) {
   const seen = new Map();
 
   const walk = async (directory, prefix, depth) => {
+    if (depth > LIMIT_DEPTH) throw fail("DORA_WEB_TOO_LARGE", `The project nests folders more than ${LIMIT_DEPTH} deep; the Web runtime does not.`);
     const entries = await readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const names = new Set();
@@ -162,6 +166,7 @@ export async function collectProjectFiles(folder) {
       if (seen.has(lower)) throw fail("DORA_INVALID_PATH", `${relative} and ${seen.get(lower)} differ only by case; the Web build is case-sensitive.`);
       seen.set(lower, relative);
       files.push({ path: relative, absolute, size: stats.size, dev: stats.dev, ino: stats.ino, mtimeMs: stats.mtimeMs });
+      if (files.length > LIMIT_FILES) throw fail("DORA_WEB_TOO_LARGE", `The project has more than ${LIMIT_FILES} files; the Web runtime accepts ${LIMIT_FILES}.`);
     }
   };
 

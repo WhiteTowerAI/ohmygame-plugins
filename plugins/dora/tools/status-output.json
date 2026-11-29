@@ -5,6 +5,7 @@
     "executable": {"type": ["string", "null"]},
     "version": {"type": ["string", "null"]},
     "backend": {"type": ["string", "null"]},
+    "architecture": {"type": ["string", "null"]},
     "source": {"type": ["string", "null"]},
     "webRuntime": {
       "type": ["object", "null"],
@@ -49,6 +50,6 @@
       }
     }
   },
-  "required": ["ok", "executable", "version", "backend", "source", "webRuntime", "service", "problems"],
+  "required": ["ok", "executable", "version", "backend", "architecture", "source", "webRuntime", "service", "problems"],
   "additionalProperties": false
 }

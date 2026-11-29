@@ -250,7 +250,7 @@ describe("Dora discovery and service", () => {
     await assert.rejects(configured.tools.get("dora_locate")!({ path: inside.executable, apply: true }, configured.call), /DORA_LOCATE_SETTING_WINS/);
   });
 
-  it("keeps only Dora executables from shortcut and registry output, and asks before applying", () => {
+  it("keeps only Dora executables from shortcut and registry output, and asks before applying", async () => {
     const output = '"D:\\Tools\\Dora.exe"\r\nC:\\Games\\Dora\\unins000.exe\r\nC:\\Program Files\\Dora SSR\\Dora.exe\r\nD:\\Tools\\Dora.exe\r\n';
     assert.deepEqual(parseLocatorOutput(output), ["D:\\Tools\\Dora.exe", "C:\\Program Files\\Dora SSR\\Dora.exe"]);
     assert.equal(powershellPath({ SystemRoot: "C:\\Windows" }), path.join("C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
@@ -258,11 +258,11 @@ describe("Dora discovery and service", () => {
     assert.equal(powershellPath({ SystemRoot: "\\\\server\\share" }), undefined);
     assert.equal(powershellPath({}), undefined);
     const locate = "ohmygame__dora__dora_locate";
-    assert.equal(beforeCall({ tool: locate, args: { path: "D:/Dora/Dora.exe" } }).decision, "allow");
-    const asked = beforeCall({ tool: locate, args: { path: "D:/Dora/Dora.exe", apply: true } });
+    assert.equal((await beforeCall({ tool: locate, args: { path: "D:/Dora/Dora.exe" } })).decision, "allow");
+    const asked = await beforeCall({ tool: locate, args: { path: "D:/Dora/Dora.exe", apply: true } });
     assert.equal(asked.decision, "ask");
     assert.match(asked.reason, /Dora\.exe/);
-    assert.equal(beforeCall({ tool: "ohmygame__dora__dora_build", args: { apply: true } }).decision, "allow");
+    assert.equal((await beforeCall({ tool: "ohmygame__dora__dora_build", args: { apply: true } })).decision, "allow");
   });
 
   it("reads distribution metadata and treats a broken file as unknown", async () => {

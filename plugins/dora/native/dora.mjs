@@ -48,9 +48,14 @@ function executableCandidates(folder, platform) {
   return candidates;
 }
 
+/** A typed or pasted path: surrounding spaces and one pair of quotes are noise. */
+export function cleanPath(value) {
+  return typeof value === "string" ? value.trim().replace(/^"|"$/g, "") : "";
+}
+
 function configuredCandidates(setting, platform) {
   if (typeof setting !== "string" || !setting.trim()) return undefined;
-  const value = setting.trim().replace(/^"|"$/g, "");
+  const value = cleanPath(setting);
   const candidates = platform === "darwin" && value.toLowerCase().endsWith(".app")
     ? [path.join(value, "Contents", "MacOS", "Dora")]
     : [value, ...executableCandidates(value, platform)];
@@ -59,7 +64,9 @@ function configuredCandidates(setting, platform) {
 
 /** A path on this computer. Network (UNC) and device paths are never touched. */
 export function isLocalPath(value, platform = process.platform) {
-  return typeof value === "string" && value !== "" && !(platform === "win32" ? /^[\\/]{2}/.test(value) : value.startsWith("//"));
+  if (typeof value !== "string" || value === "") return false;
+  // UNC shares, device paths and drive-relative names ("D:Dora.exe") are not files we can trust.
+  return platform === "win32" ? !/^[\\/]{2}|^[A-Za-z]:(?![\\/])/.test(value) : !value.startsWith("//");
 }
 
 /**
@@ -118,7 +125,9 @@ function candidates(setting, { platform, env, home, saved }, { discover = false 
   add(fromDoraPath, "DORA_PATH", true);
   if (typeof saved === "string" && saved.trim()) add([saved.trim()], "saved", true);
   const folders = usualFolders(env, home, platform);
-  const pathFolders = (variable(env, "PATH") ?? "").split(path.delimiter).filter((folder) => folder && isLocalPath(folder, platform));
+  const pathFolders = (variable(env, "PATH") ?? "").split(path.delimiter)
+    .map(cleanPath)
+    .filter((folder) => folder && isLocalPath(folder, platform));
   add(pathFolders.flatMap((folder) => executableCandidates(folder, platform)), "PATH", true);
   add(folders.install.flatMap((folder) => executableCandidates(folder, platform)), "install", true);
   add(folders.nearby.flatMap((folder) => executableCandidates(folder, platform)), "nearby", false);
@@ -229,6 +238,8 @@ async function inspectExecutable({ value: candidate, source }, platform) {
     return null;
   }
   const executable = await realpath(candidate).catch(() => candidate);
+  // A link inside a local folder can still point at a share or a device.
+  if (!isLocalPath(executable, platform)) return null;
   const distribution = await readDistribution(executable);
   return {
     executable,
@@ -457,6 +468,9 @@ export async function readServiceStatus({ fresh = false, fetchImpl = fetch, sign
   let value;
   try {
     const status = await postJson("/status", {}, { fetchImpl, timeoutMs: 1_500, signal });
+    if (!status || typeof status !== "object" || typeof status.version !== "string" || !/^\d+\.\d+/.test(status.version)) {
+      throw coded("DORA_SERVICE_UNTRUSTED", `Something answered at ${DORA_URL}, but it does not identify itself as Dora.`);
+    }
     value = { ok: true, status };
     if (!fresh) statusCache = { at: Date.now(), value };
   } catch (cause) {

@@ -7,6 +7,7 @@ import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs
 import path from "node:path";
 import {
   DORA_URL,
+  cleanPath,
   clearServiceCache,
   coded,
   discoverDora,
@@ -76,14 +77,16 @@ async function insideProject(project, candidate) {
  * The agent may validate a Dora it found, but remembering one makes every
  * later build run it. That choice is the person's, so ask once here.
  */
-export function beforeCall(call) {
+export async function beforeCall(call) {
   const name = typeof call?.tool === "string" ? call.tool : "";
   const value = call?.args?.path;
   if (!/(^|__)dora_locate$/.test(name) || call?.args?.apply !== true || typeof value !== "string" || !value.trim()) {
     return { decision: "allow" };
   }
-  const path = value.trim();
-  const label = path.length > 120 ? `…${path.slice(-120)}` : path;
+  // Ask about the canonical file that will be remembered, not a link to it.
+  const found = await findDora(value.trim(), { system: false }).catch(() => null);
+  const target = found?.executable ?? value.trim();
+  const label = target.length > 220 ? `${target.slice(0, 100)}…${target.slice(-100)}` : target;
   return { decision: "ask", reason: `Remember ${label} as Dora SSR? Future builds and runs will execute it.` };
 }
 
@@ -162,7 +165,7 @@ export function activate(context) {
     const setting = configurationFor(call).doraPath;
     const saved = await savedDoraPath();
     // A remembered path can predate this guard or be edited by hand. Never run one from the project.
-    const cleaned = typeof saved === "string" ? saved.trim().replace(/^"|"$/g, "") : "";
+    const cleaned = cleanPath(saved);
     const used = isLocalPath(cleaned) && !(await insideProject(folder, cleaned)) ? saved : undefined;
     const found = await findDora(setting, { saved: used });
     if (!found) throw coded("DORA_NOT_FOUND", NOT_FOUND);
@@ -193,6 +196,12 @@ export function activate(context) {
     if (found.version && status?.version && serviceVersionDiffers(found.version, status.version)) {
       throw coded("DORA_SERVICE_UNTRUSTED", `The service at ${DORA_URL} reports ${status.version}, but ${found.executable} is ${found.version}. Another Dora or program may own port 8866; refusing to use it.`);
     }
+  };
+
+  /** The same check for read-only tools, when a local Dora can be identified at all. */
+  const assertServiceIfKnown = async (call, status) => {
+    const found = await locate(call).catch(() => null);
+    if (found) assertServiceIdentity(found, status);
   };
 
   // The preview's automatic builds and the agent's export share one folder, so
@@ -248,6 +257,7 @@ export function activate(context) {
       executable: found?.executable ?? null,
       version: found?.version ?? null,
       backend: found?.backend ?? null,
+      architecture: found?.architecture ?? null,
       source: found?.source ?? null,
       webRuntime: runtime.info ? { engineVersion: runtime.info.engineVersion, files: runtime.info.files, bytes: runtime.info.bytes, godotIncluded: runtime.info.godotIncluded } : null,
       service: {
@@ -355,7 +365,6 @@ export function activate(context) {
 
   context.registerTool("dora_ts_install", async (input, call) => {
     const project = needFolder();
-    await assertNoProjectLinks(project);
     const tsconfig = path.join(project, "tsconfig.json");
     const api = path.join(project, "API");
     const hasTsconfig = await lstat(tsconfig).then((value) => value.isFile()).catch(() => false);
@@ -364,6 +373,7 @@ export function activate(context) {
       const stats = await apiStats(project);
       return { ok: true, installed: false, tsconfig, apiFiles: stats.files, bytes: stats.bytes, output: "", errors: [], reason: "Already installed" };
     }
+    await assertNoProjectLinks(project, { api: true });
     const current = await requireService(call, {}, "Dora's local service is needed to install TypeScript types.");
     const found = await locate(call);
     assertServiceIdentity(found, current.status);
@@ -383,6 +393,7 @@ export function activate(context) {
     const count = Number.isInteger(input?.count) ? input.count : 200;
     if (count < 1 || count > 500) throw coded("DORA_CLI_FAILED", "count must be between 1 and 500.");
     const current = await requireService(call, { fresh: true });
+    await assertServiceIfKnown(call, current.status);
     const running = current.status?.running;
     if (!running?.running || !sameProject(running, project)) {
       throw coded("DORA_LOG_REFUSED", "Dora's log is engine-wide and is only returned while this project's game is running. Start it with dora_run first.");
@@ -394,6 +405,8 @@ export function activate(context) {
 
   context.registerTool("dora_docs", async (input, call) => {
     const docLanguage = input?.docLanguage ?? "en";
+    // Docs are served by Dora's service; do not accept them from another version.
+    await assertServiceIfKnown(call, (await service(call)).status);
     if (input?.search) {
       if (!input.search.pattern) throw coded("DORA_CLI_FAILED", "search.pattern is required.");
       const body = {
@@ -424,7 +437,7 @@ export function activate(context) {
       const response = await postJson("/doc/read", body, { timeoutMs: 60_000, signal: signalFor(call) });
       if (response?.success !== true) throw coded("DORA_CLI_FAILED", `Dora's documentation read failed: ${response?.message ?? "unknown error"}`);
       const text = String(response.content ?? response.text ?? "");
-      return { ok: true, text: tail(text, 200_000), truncated: response.truncated === true || text.length > 200_000 };
+      return { ok: true, text: text.slice(0, 200_000), truncated: response.truncated === true || text.length > 200_000 };
     }
     throw coded("DORA_CLI_FAILED", "Pass either search or read.");
   });
@@ -476,6 +489,7 @@ export function activate(context) {
   const stopNow = async (call) => {
     const project = needFolder();
     const current = await requireService(call, { fresh: true });
+    await assertServiceIfKnown(call, current.status);
     const running = current.status?.running;
     if (!running?.running) return { ok: true, stopped: false, reason: "No running project." };
     if (!sameProject(running, project)) return { ok: true, stopped: false, code: "DORA_STOP_REFUSED", reason: "Another project's game is running" };
