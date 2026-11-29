@@ -25,7 +25,9 @@ computer yourself for `Dora.exe` or `Dora.app` and pass that path to
 works. Never pass a program from inside the project, and never a network share.
 
 Use `dora_docs` before guessing an API. It searches or reads the documentation
-of the installed Dora through the local service.
+of the installed Dora through the local service. Pass flat arguments, for
+example `{ "pattern": "Sprite", "lang": "lua" }` or
+`{ "file": "@dora-doc/dora-api/Node.d.tl" }`; do not wrap them in `search` or `read`.
 
 ## Lua
 

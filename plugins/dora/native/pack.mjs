@@ -435,7 +435,7 @@ export async function publish(stage, target) {
         await rename(target, previous);
         break;
       } catch (cause) {
-        if (attempt === 4) throw fail("DORA_WEB_PUBLISH_FAILED", `Could not move ${target} aside: ${cause.message}. Close anything using it and build again.`);
+        if (attempt === 4) throw fail("DORA_WEB_PUBLISH_FAILED", `Could not move ${target} aside: ${cause.message}. Close anything using it (including a static server started from that folder) and build again.`);
         await sleep(100);
       }
     }

@@ -37,6 +37,22 @@ function problem(code, message) {
   return { code, message };
 }
 
+function integer(value, name, min, max) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || value < min || (max !== undefined && value > max)) {
+    throw coded("DORA_CLI_FAILED", `${name} must be an integer ${max === undefined ? `of at least ${min}` : `from ${min} to ${max}`}.`);
+  }
+  return value;
+}
+
+function docPath(value) {
+  const normalized = value.replaceAll("\\", "/");
+  if (normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized) || normalized.split("/").includes("..")) {
+    throw coded("DORA_CLI_FAILED", "file must be a documentation path such as @dora-doc/dora-api/Node.d.tl.");
+  }
+  return normalized;
+}
+
 const apiStats = (project) => exportStats(path.join(project, "API"), { filter: (name) => name.endsWith(".d.ts"), ignoreErrors: true });
 
 function runningSummary(running, folder) {
@@ -405,16 +421,26 @@ export function activate(context) {
 
   context.registerTool("dora_docs", async (input, call) => {
     const docLanguage = input?.docLanguage ?? "en";
+    const pattern = typeof input?.pattern === "string" ? input.pattern.trim() : "";
+    const file = typeof input?.file === "string" ? input.file.trim() : "";
+    if (input?.pattern !== undefined && !pattern) throw coded("DORA_CLI_FAILED", "pattern must be a non-empty string.");
+    if (input?.file !== undefined && !file) throw coded("DORA_CLI_FAILED", "file must be a non-empty string.");
+    if (pattern && file) throw coded("DORA_CLI_FAILED", "Pass either pattern or file, not both.");
+    if (!pattern && !file) throw coded("DORA_CLI_FAILED", "Pass pattern (search) or file (read) as top-level arguments; do not nest them under search or read.");
+    const limit = integer(input?.limit, "limit", 1, 50);
+    const startLine = integer(input?.startLine, "startLine", 1);
+    const endLine = integer(input?.endLine, "endLine", -1);
+    if (endLine === 0) throw coded("DORA_CLI_FAILED", "endLine must be -1 or at least 1.");
+    const docFile = file ? docPath(file) : "";
     // Docs are served by Dora's service; do not accept them from another version.
     await assertServiceIfKnown(call, (await service(call)).status);
-    if (input?.search) {
-      if (!input.search.pattern) throw coded("DORA_CLI_FAILED", "search.pattern is required.");
+    if (pattern) {
       const body = {
         docLanguage,
-        docType: input.search.source ?? "dora-api",
-        programmingLanguage: input.search.lang ?? "ts",
-        pattern: input.search.pattern,
-        ...(input.search.limit ? { limit: input.search.limit } : {}),
+        docType: input.source ?? "dora-api",
+        programmingLanguage: input.lang ?? "ts",
+        pattern,
+        ...(limit !== undefined ? { limit } : {}),
       };
       const response = await postJson("/doc/search", body, { timeoutMs: 60_000, signal: signalFor(call) });
       if (response?.success !== true) throw coded("DORA_CLI_FAILED", `Dora's documentation search failed: ${response?.message ?? "unknown error"}`);
@@ -426,20 +452,18 @@ export function activate(context) {
       }));
       return { ok: true, results, truncated: response.truncated === true || raw.length > results.length };
     }
-    if (input?.read) {
-      if (!input.read.file) throw coded("DORA_CLI_FAILED", "read.file is required.");
+    if (file) {
       const body = {
         docLanguage,
-        file: input.read.file,
-        ...(input.read.startLine ? { startLine: input.read.startLine } : {}),
-        ...(input.read.endLine ? { endLine: input.read.endLine } : {}),
+        file: docFile,
+        ...(startLine !== undefined ? { startLine } : {}),
+        ...(endLine !== undefined ? { endLine } : {}),
       };
       const response = await postJson("/doc/read", body, { timeoutMs: 60_000, signal: signalFor(call) });
       if (response?.success !== true) throw coded("DORA_CLI_FAILED", `Dora's documentation read failed: ${response?.message ?? "unknown error"}`);
       const text = String(response.content ?? response.text ?? "");
       return { ok: true, text: text.slice(0, 200_000), truncated: response.truncated === true || text.length > 200_000 };
     }
-    throw coded("DORA_CLI_FAILED", "Pass either search or read.");
   });
 
   context.registerTool("dora_run", async (_input, call) => {

@@ -657,6 +657,7 @@ describe("Dora tools", () => {
       }
     `);
     const requests: string[] = [];
+    const docBodies: Array<Record<string, unknown>> = [];
     let running: Record<string, unknown> = { running: false };
     globalThis.fetch = (async (url: string, init: RequestInit) => {
       const route = new URL(url).pathname;
@@ -666,8 +667,8 @@ describe("Dora tools", () => {
       if (route === "/run") { running = { running: true, projectRoot: project, runId: 7, fileName: `${project}/init` }; return new Response(JSON.stringify({ success: true, target: "init.lua" })); }
       if (route === "/stop") { running = { running: false }; return new Response(JSON.stringify({ success: true })); }
       if (route === "/log") return new Response(JSON.stringify({ success: true, log: "[info] ready" }));
-      if (route === "/doc/search") return new Response(JSON.stringify({ success: true, results: [{ file: "Node.md", line: 3, content: "Node" }] }));
-      if (route === "/doc/read") return new Response(JSON.stringify({ success: true, content: "Node API" }));
+      if (route === "/doc/search") { docBodies.push(body); return new Response(JSON.stringify({ success: true, results: [{ file: "Node.md", line: 3, content: "Node" }] })); }
+      if (route === "/doc/read") { docBodies.push(body); return new Response(JSON.stringify({ success: true, content: "Node API" })); }
       return new Response(JSON.stringify({ success: true, echo: body }));
     }) as typeof fetch;
     const progress: string[] = [];
@@ -690,10 +691,22 @@ describe("Dora tools", () => {
     assert.equal(buildArgs[buildArgs.indexOf("-f") + 1], path.join(project, "init.ts"));
     assert.deepEqual(cliCalls.find((args) => args[0] === "ts"), ["ts", "install", "-p", project]);
     await assert.rejects(tools.get("dora_log")!({ count: 20 }, call), /DORA_LOG_REFUSED/);
-    const search = await tools.get("dora_docs")!({ search: { pattern: "Node" } }, call);
+    const docsInput = schema("docs-input");
+    assert.equal(docsInput.oneOf, undefined);
+    const docsProperties = docsInput.properties as Record<string, unknown>;
+    assert.ok(docsProperties.pattern && docsProperties.file);
+    const search = await tools.get("dora_docs")!({ pattern: "Node", source: "dora-api", lang: "lua" }, call);
     valid("docs-output", search);
-    const read = await tools.get("dora_docs")!({ read: { file: "Node.md" } }, call);
+    const read = await tools.get("dora_docs")!({ file: "Node.md", startLine: 1 }, call);
     valid("docs-output", read);
+    await tools.get("dora_docs")!({ file: "@dora-doc\\dora-tutorial\\lua\\adapting-to-screen.md" }, call);
+    assert.equal(docBodies.at(-1)?.file, "@dora-doc/dora-tutorial/lua/adapting-to-screen.md");
+    await assert.rejects(tools.get("dora_docs")!({ pattern: "Node", file: "Node.md" }, call), /pass either pattern or file/i);
+    await assert.rejects(tools.get("dora_docs")!({ pattern: "  " }, call), /non-empty string/);
+    await assert.rejects(tools.get("dora_docs")!({ file: "../Node.md" }, call), /documentation path/);
+    await assert.rejects(tools.get("dora_docs")!({ file: "C:\\Node.md" }, call), /documentation path/);
+    await assert.rejects(tools.get("dora_docs")!({ file: "Node.md", endLine: 0 }, call), /endLine/);
+    await assert.rejects(tools.get("dora_docs")!({ pattern: "Node", limit: 0 }, call), /limit/);
     const run = await tools.get("dora_run")!({}, call);
     valid("run-output", run);
     assert.equal((run as { runId: number }).runId, 7);
