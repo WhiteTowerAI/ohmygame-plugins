@@ -13,14 +13,14 @@ const WEB_BUILD_FOLDER = ".ohmygame/build/web";
 const WEB_PRESET = "Web";
 
 /** Runs Godot and collects its output; the call's signal stops it. */
-function run(executable, args, { cwd, signal, timeoutMs = 120_000, progress, env }) {
+function run(executable, args, { cwd, signal, timeoutMs = 120_000, progress, env, windowsHide = true }) {
   return new Promise((resolve, reject) => {
     // A call cancelled while it got ready never starts Godot.
     if (signal?.aborted) {
       reject(new Error("Stopped"));
       return;
     }
-    const child = spawn(executable, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(executable, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide });
     let output = "";
     const append = (chunk) => {
       const text = chunk.toString("utf8");
@@ -232,7 +232,7 @@ export function activate(context) {
     if (scene) engineArgs.push(scene);
     if (args.length) engineArgs.push("--", ...args);
     return run(executable, engineArgs, {
-      cwd: project, signal: call.signal, progress: call.progress, env: gameEnvironment(env),
+      cwd: project, signal: call.signal, progress: call.progress, env: gameEnvironment(env), windowsHide: headless,
     });
   };
   context.registerTool("run_headless", ({ scene, frames }, call) => runGame({ scene, frames }, call));

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import childProcess, { type SpawnOptions } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -174,17 +176,26 @@ it("registers cleanup for the child it spawns on older hosts", async () => {
   onDispose.mock.calls[0]!.arguments[0]();
 });
 
-it("runs bounded games with isolated environment and literal game arguments", {
-  skip: process.platform === "win32" && "The stand-in for Godot uses a POSIX shebang",
-}, async (t) => {
+it("runs bounded games with isolated environment and literal game arguments", async (t) => {
   const folder = await mkdtemp(path.join(tmpdir(), "godot run "));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const executable = path.join(folder, "godot");
-  await writeFile(executable, [
-    "#!/usr/bin/env node",
-    "console.log(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), flag: process.env.GODOT_TEST_PER_RUN }));",
+  const executable = process.execPath;
+  const probe = [
+    "console.log(JSON.stringify({ args: process.argv.slice(1), flag: process.env.GODOT_TEST_PER_RUN }));",
     'if (process.argv.includes("--wait")) setInterval(() => {}, 1000);',
-  ].join("\n"), { mode: 0o755 });
+  ].join("\n");
+  // Use Node as the probe and exercise the real pipes, environment and cancellation on every OS.
+  const spawn = childProcess.spawn;
+  const standIn = t.mock.method(childProcess, "spawn", (file: string, args: string[], options: SpawnOptions) => {
+    assert.equal(file, executable);
+    assert.equal(options.windowsHide, args[0] === "--headless");
+    return spawn(file, ["-e", probe, "--", ...args], options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    standIn.mock.restore();
+    syncBuiltinESMExports();
+  });
   type Run = (input: object, call: object) => Promise<{ exitCode: number; output: string; errors: string[] }>;
   const tools = new Map<string, Run>();
   activate({
