@@ -184,7 +184,7 @@ export const TEXT = {
       cutShort: "The reply was cut short.",
       empty: "Ask for a new effect, a change to this one, or its sound.",
       loading: "Loading…",
-      noModel: "Set up a language model in Settings to use the assistant.",
+      noModel: "To use the assistant, connect a provider or turn on an agent in Settings.",
       unavailable: (message) => `The assistant isn't available here: ${message}`,
       chips: [
         ["+ Variation", "Make a new variation of the effect shown, with richer layers and glow. Copy it to the project first if it's built-in."],
@@ -368,7 +368,7 @@ export const TEXT = {
       cutShort: "回复被截断了。",
       empty: "可以让它新建特效、修改当前特效，或为它配音。",
       loading: "正在读取…",
-      noModel: "先在设置里配置语言模型，才能使用 AI 助手。",
+      noModel: "要使用 AI 助手，请先在设置里连接一个服务商，或开启一个 Agent。",
       unavailable: (message) => `这里无法使用 AI 助手：${message}`,
       chips: [
         ["+ 衍生变体", "Make a new variation of the effect shown, with richer layers and glow. Copy it to the project first if it's built-in."],

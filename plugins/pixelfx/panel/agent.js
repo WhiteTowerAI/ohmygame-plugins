@@ -215,6 +215,11 @@ export function createDrawer({ host, t, el, root, context, target, snapshot = as
     void chat?.setModel(value ? { provider: value[0], id: value[1] } : undefined).catch(() => draw());
   });
   $(".agent-new").addEventListener("click", () => void chat?.clear());
+  // A model set up in Settings, or a load that failed, is picked up when the person comes back to the panel.
+  window.addEventListener("focus", () => {
+    const status = chat?.state.status;
+    if (started && (status === "no-model" || status === "error")) void chat.load();
+  });
 
   return {
     closeButton: $(".agent-close"),
