@@ -102,7 +102,7 @@ async function freshBuildFolder(project) {
 }
 
 /** Adds the Web preset the build needs when a project lacks it; other presets are kept. */
-async function ensureWebPreset(folder) {
+export async function ensureWebPreset(folder) {
   await assertNoLinks(folder, "export_presets.cfg");
   const file = path.join(folder, "export_presets.cfg");
   const text = await readFile(file, "utf8").catch(() => "");
@@ -116,6 +116,7 @@ async function ensureWebPreset(folder) {
     'platform="Web"',
     "runnable=true",
     'export_filter="all_resources"',
+    'include_filter=""',
     'exclude_filter=".ohmygame/*"',
     `export_path="${WEB_BUILD_FOLDER}/index.html"`,
     "",
