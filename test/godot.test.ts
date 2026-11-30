@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import childProcess, { type SpawnOptions } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -172,4 +174,53 @@ it("registers cleanup for the child it spawns on older hosts", async () => {
   assert.deepEqual(await run(), { started: true });
   assert.equal(onDispose.mock.callCount(), 1);
   onDispose.mock.calls[0]!.arguments[0]();
+});
+
+it("runs bounded games with isolated environment and literal game arguments", async (t) => {
+  const folder = await mkdtemp(path.join(tmpdir(), "godot run "));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const executable = process.execPath;
+  const probe = [
+    "console.log(JSON.stringify({ args: process.argv.slice(1), flag: process.env.GODOT_TEST_PER_RUN }));",
+    'if (process.argv.includes("--wait")) setInterval(() => {}, 1000);',
+  ].join("\n");
+  // Use Node as the probe and exercise the real pipes, environment and cancellation on every OS.
+  const spawn = childProcess.spawn;
+  const standIn = t.mock.method(childProcess, "spawn", (file: string, args: string[], options: SpawnOptions) => {
+    assert.equal(file, executable);
+    assert.equal(options.windowsHide, args[0] === "--headless");
+    return spawn(file, ["-e", probe, "--", ...args], options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    standIn.mock.restore();
+    syncBuiltinESMExports();
+  });
+  type Run = (input: object, call: object) => Promise<{ exitCode: number; output: string; errors: string[] }>;
+  const tools = new Map<string, Run>();
+  activate({
+    project: { folder }, registerProjectType() {}, registerCommand() {},
+    registerTool: (name: string, handler: Run) => tools.set(name, handler),
+  });
+  const controller = new AbortController();
+  const call = { configuration: { godotPath: executable }, signal: controller.signal };
+  const headlessArgs = ["--headless", "--path", folder, "--quit-after", "60"];
+  const game = tools.get("run_game")!;
+  const args = ["--trace", "two words", "--path", "game input"];
+  const scene = "res://levels/test.tscn";
+  await assert.rejects(game({ env: { "bad=name": "x" } }, call), /Environment names/);
+  const [custom, defaults] = await Promise.all([
+    game({ headless: false, frames: 12, scene, args, env: { GODOT_TEST_PER_RUN: "custom" } }, call),
+    game({}, call),
+  ]);
+  assert.equal(custom.exitCode, 0);
+  assert.deepEqual(custom.errors, []);
+  const observed = JSON.parse(custom.output);
+  assert.deepEqual(observed.args, ["--path", folder, "--quit-after", "12", scene, "--", ...args]);
+  assert.equal(observed.flag, "custom");
+  const normal = JSON.parse(defaults.output);
+  assert.deepEqual(normal.args, headlessArgs);
+  assert.equal(normal.flag, process.env.GODOT_TEST_PER_RUN);
+  assert.deepEqual(JSON.parse((await tools.get("run_headless")!({}, call)).output), normal);
+  await assert.rejects(game({ args: ["--wait"] }, { ...call, progress: () => controller.abort() }), /Stopped/);
 });

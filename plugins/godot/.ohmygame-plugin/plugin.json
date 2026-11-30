@@ -54,6 +54,12 @@
         "output": "./tools/run-output.json"
       },
       {
+        "name": "run_game",
+        "description": "Run the current Godot project for a bounded number of frames with game arguments and per-run environment variables. Set headless to false for native rendering. Returns Godot's output and errors.",
+        "input": "./tools/run-game.json",
+        "output": "./tools/run-output.json"
+      },
+      {
         "name": "export_web",
         "description": "Export the project as a web build into .ohmygame/build/web, the build the game panel plays. Returns Godot's output.",
         "input": "./tools/empty.json",

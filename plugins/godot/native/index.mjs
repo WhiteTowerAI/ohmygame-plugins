@@ -1,5 +1,5 @@
 // The Godot plugin's native entry. It runs in the project's extension host
-// and starts Godot as a child process: headless runs and checks for the
+// and starts Godot as a child process: bounded game runs for the
 // agent, the web export the game panel plays, and the full editor on request.
 
 import { spawn } from "node:child_process";
@@ -13,14 +13,14 @@ const WEB_BUILD_FOLDER = ".ohmygame/build/web";
 const WEB_PRESET = "Web";
 
 /** Runs Godot and collects its output; the call's signal stops it. */
-function run(executable, args, { cwd, signal, timeoutMs = 120_000, progress }) {
+function run(executable, args, { cwd, signal, timeoutMs = 120_000, progress, env, windowsHide = true }) {
   return new Promise((resolve, reject) => {
     // A call cancelled while it got ready never starts Godot.
     if (signal?.aborted) {
       reject(new Error("Stopped"));
       return;
     }
-    const child = spawn(executable, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(executable, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide });
     let output = "";
     const append = (chunk) => {
       const text = chunk.toString("utf8");
@@ -44,6 +44,16 @@ function run(executable, args, { cwd, signal, timeoutMs = 120_000, progress }) {
       else resolve({ exitCode, output, errors: errorLines(output) });
     });
   });
+}
+
+/** Override the child's environment for one run. Windows variable names ignore case. */
+function gameEnvironment(overrides) {
+  if (!overrides) return undefined;
+  if (Object.keys(overrides).some((name) => !name || /[=\0]/.test(name)))
+    throw new Error("Environment names must be non-empty and cannot contain '=' or NUL.");
+  if (process.platform !== "win32") return { ...process.env, ...overrides };
+  const entries = [...Object.entries(process.env), ...Object.entries(overrides)];
+  return Object.fromEntries(entries.map(([name, value]) => [name.toUpperCase(), value]));
 }
 
 function errorLines(output) {
@@ -215,14 +225,19 @@ export function activate(context) {
     return { executable, version, webTemplates: await hasWebTemplates(version ?? "", await templateOptions(executable)) };
   });
 
-  context.registerTool("run_headless", async (input, call) => {
+  const runGame = async ({ scene, frames = 60, headless = true, args = [], env }, call) => {
     const project = needFolder();
     const executable = await requireGodot(call);
-    const frames = Number.isInteger(input?.frames) ? input.frames : 60;
-    const args = ["--headless", "--path", project, "--quit-after", String(frames)];
-    if (typeof input?.scene === "string") args.push(input.scene);
-    return run(executable, args, { cwd: project, signal: call.signal, timeoutMs: 120_000, progress: call.progress });
-  });
+    const engineArgs = ["--path", project, "--quit-after", String(frames)];
+    if (headless) engineArgs.unshift("--headless");
+    if (scene) engineArgs.push(scene);
+    if (args.length) engineArgs.push("--", ...args);
+    return run(executable, engineArgs, {
+      cwd: project, signal: call.signal, progress: call.progress, env: gameEnvironment(env), windowsHide: headless,
+    });
+  };
+  context.registerTool("run_headless", ({ scene, frames }, call) => runGame({ scene, frames }, call));
+  context.registerTool("run_game", runGame);
 
   context.registerTool("export_web", (_input, call) => exportWeb(call));
 
