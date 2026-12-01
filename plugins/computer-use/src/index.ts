@@ -3,9 +3,15 @@ import { appId, hostApp } from "./desktop.js";
 import manifest from "../.ohmygame-plugin/plugin.json" with { type: "json" };
 import type { PluginContext } from "../../../app/src/shared/extension-host-protocol.js";
 import type {
-  ToolHookDecision,
+  ToolApprovalScope,
   ToolHookInput,
 } from "../../../app/src/shared/plugin-hooks.js";
+
+/** What `tool.beforeCall` answers; the app checks it in `src/daemon/plugin-hooks.ts`. */
+type ToolHookDecision =
+  | { decision: "allow" }
+  | { decision: "deny"; reason: string }
+  | { decision: "ask"; reason: string; remember?: ToolApprovalScope };
 
 const server = manifest.contributes.mcpServers[0]!;
 const tools = new Set(server.tools);
