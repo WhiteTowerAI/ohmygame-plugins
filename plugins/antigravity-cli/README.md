@@ -4,9 +4,11 @@ Adds Antigravity CLI to Settings → Agents, beside Claude Code and Codex. Insta
 
 | Command | Sign in | Install |
 | --- | --- | --- |
-| `agy acp` | `agy acp --login` | [antigravity.google](https://antigravity.google/docs/cli/install) |
+| `agy acp --process-per-session` | `agy acp --login` | [antigravity.google](https://antigravity.google/docs/cli/install) |
 
-It speaks the [Agent Client Protocol](https://agentclientprotocol.com). It's off
+It speaks the [Agent Client Protocol](https://agentclientprotocol.com).
+`--process-per-session` is the mode in which `agy` takes MCP servers over
+HTTP, the way OhMyGame's tools reach it. It's off
 until it's turned on in Settings → Agents; OhMyGame runs only `--version` before
 that.
 

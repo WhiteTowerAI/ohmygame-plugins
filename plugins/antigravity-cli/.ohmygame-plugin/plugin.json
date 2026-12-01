@@ -2,7 +2,7 @@
   "$schema": "https://www.ohmygame.ai/schema/plugin-2.json",
   "id": "ohmygame/antigravity-cli",
   "beta": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "engines": {
     "ohmygame-api": "^2.4.0"
   },
@@ -26,7 +26,8 @@
         "icon": "./assets/icon.svg",
         "command": "agy",
         "args": [
-          "acp"
+          "acp",
+          "--process-per-session"
         ],
         "installUrl": "https://antigravity.google/docs/cli/install",
         "loginCommand": "agy acp --login"
