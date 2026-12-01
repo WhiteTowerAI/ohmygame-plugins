@@ -1,1 +1,5 @@
-{}
+{
+  "ohmygame/fal": ["gateway", "provider"],
+  "ohmygame/modelscope": ["gateway", "provider"],
+  "ohmygame/siliconflow-cn": ["gateway", "provider"]
+}
