@@ -29,10 +29,10 @@ describe("official plugins", async () => {
       assert.equal(manifest.id, `ohmygame/${folder}`);
       assert.equal(manifest.version, pkg.version);
       const { archive, files } = await packRelease(APP, dir);
-      // Every runtime file in the preinstalled migration must survive npm's
-      // filtering, which the release follows, including dot-directories and
-      // the Godot ignore template. The host validator alone cannot detect a
-      // missing unreferenced helper.
+      // Every runtime file in a plugin whose npm package is the shipped copy
+      // must survive npm's filtering, which the release follows, including
+      // dot-directories and the Godot ignore template. The host validator
+      // alone cannot detect a missing unreferenced helper.
       if (PREINSTALLED.has(folder)) {
         const packed = new Set(files);
         for (const file of await runtimeFiles(dir)) {
@@ -75,6 +75,8 @@ const PREINSTALLED = new Set([
   "aseprite", "blender", "cocos-creator", "douyin-minigame", "game-studio",
   "godot", "taptap", "taptap-maker", "tiled", "unity", "unreal-engine", "web-game-studio",
   "wechat-minigame",
+  // A later engine plugin, but still shipped whole from its npm package.
+  "dora",
 ]);
 
 async function runtimeFiles(directory: string, prefix = ""): Promise<string[]> {

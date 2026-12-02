@@ -14,6 +14,11 @@ publisher only this organization can use:
   game workflows and creative-tool plugins, packaged here with their original
   IDs and runtime contents. App #823 supplies the migration loader; the app
   cutover will pin the published versions before replacing bundled copies.
+- Engine: [`dora`](plugins/dora), a Dora SSR project type that plays the
+  official Web runtime in the game panel, builds to `.ohmygame/build/web`, and
+  uses the installed Dora for TypeScript builds, the native engine, logs and
+  documentation. The package does not ship Dora or its Web runtime. It is a
+  later preinstalled plugin, not one of the 12 migrated packages.
 - Model providers, one plugin each, so a person adds only those they use:
   [`siliconflow-cn`](plugins/siliconflow-cn), [`modelscope`](plugins/modelscope),
   [`command-code`](plugins/command-code) and [`fal`](plugins/fal) (images, video,
