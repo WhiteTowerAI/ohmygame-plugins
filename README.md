@@ -26,6 +26,8 @@ publisher only this organization can use:
 - Pixel art: [`pixellab`](plugins/pixellab), an optional Beta with PixelLab
   pictures, characters, objects, animations, rotations, tilesets, tiles,
   effects, UI and pixel-art edits (requires OhMyGame API 2.34).
+- Pixel game assets: [`meowa`](plugins/meowa), an optional Beta for transparent
+  64 px characters and props with a Meowa API key (requires OhMyGame API 2.30).
 - Pixel art effects: [`pixelfx`](plugins/pixelfx), an optional Beta Pixel
   Effects panel with pixelfx's 244 code-drawn effects, the project's own
   effects, sound, an assistant, sprite sheet export and a Library tab of the

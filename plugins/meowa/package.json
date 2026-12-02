@@ -1,0 +1,13 @@
+{
+  "name": "@ohmygame/meowa",
+  "version": "0.1.0",
+  "description": "Meowa pixel characters and props for OhMyGame.",
+  "keywords": ["ohmygame-plugin", "model-provider", "meowa", "pixel-art", "image"],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WhiteTowerAI/ohmygame-plugins.git",
+    "directory": "plugins/meowa"
+  },
+  "files": [".ohmygame-plugin", "assets", "locales", "media"]
+}

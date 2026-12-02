@@ -1,0 +1,9 @@
+{
+  "plugin.name": "Meowa",
+  "plugin.description": "Generate 64 px pixel characters and props with your Meowa account.",
+  "plugin.longDescription": "Create a transparent pixel character or prop PNG from a description in the Image node. Generation spends Meowa credits. If the app closes while waiting, retry the saved job to check its existing result.",
+  "config.apiKey.title": "Meowa API key",
+  "config.apiKey.description": "Create a key in your Meowa account. OhMyGame sends it only to api.meowa.ai.",
+  "model.character": "Pixel character (64 px)",
+  "model.prop": "Pixel prop (64 px)"
+}
