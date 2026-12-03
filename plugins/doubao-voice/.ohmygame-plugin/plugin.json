@@ -159,7 +159,6 @@
                 },
                 "maxTextCharacters": 10000,
                 "speedRange": [-50, 100],
-                "speaker": true,
                 "pitch": true,
                 "volume": true,
                 "style": true,

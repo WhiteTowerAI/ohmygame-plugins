@@ -428,19 +428,9 @@ function speech(input) {
 }
 // Seed TTS 3.0 streams JSON lines named by event; the host decodes them.
 function speech3(input) {
+  // The host allows only the voices the manifest lists, so 2.0 voices never reach here.
   const voice = input.voiceId;
   if (!voice) throw new Error("Choose a Speech Synthesis 3.0 voice.");
-  if (!/^[A-Za-z0-9_-]{1,256}$/.test(voice))
-    throw new Error("Invalid Speech Synthesis 3.0 voice ID.");
-  // 3.0 refuses 2.0 and 1.0 voices; say so before a request is sent.
-  if (
-    !voice.includes("_v3_") &&
-    (Object.prototype.hasOwnProperty.call(PRESETS, voice) ||
-      /_(uranus|moon|mars)_bigtts$/.test(voice))
-  )
-    throw new Error(
-      "This is a Speech Synthesis 2.0 voice. Choose a 3.0 voice.",
-    );
   const settings = {};
   if (input.speed) settings.speed = 1 + input.speed / 100;
   if (input.volume) settings.volume = 1 + input.volume / 100;

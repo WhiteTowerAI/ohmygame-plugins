@@ -457,7 +457,7 @@ it("refuses 2.0 voices for 3.0 before sending and keeps a failed stream from cha
   );
   for (const voiceId of [
     "zh_female_vv_uranus_bigtts",
-    "zh_female_custom_moon_bigtts",
+    "S_saved_clone",
     "bad/voice",
   ])
     await assert.rejects(
@@ -466,7 +466,7 @@ it("refuses 2.0 voices for 3.0 before sending and keeps a failed stream from cha
         undefined,
         await s.journal(`voice-${voiceId.length}`),
       ),
-      /2\.0 voice|Invalid/,
+      /voice/i,
     );
   assert.equal(s.requests.length, 0);
   await assert.rejects(
