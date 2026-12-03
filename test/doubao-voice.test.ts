@@ -9,6 +9,7 @@ import type { PluginMediaProviders as Media } from "../app/src/daemon/plugin-med
 import type {
   AudioGenerationRequest,
   AudioModel,
+  AudioVoicePage,
 } from "../app/src/shared/audio.js";
 
 const app = path.resolve(process.env.OHMYGAME_APP ?? "app");
@@ -129,7 +130,7 @@ async function setup(t: TestContext, reply?: Reply) {
 it("loads the Beta logo and preserves speech controls and confirmed receipts", async (t) => {
   const s = await setup(t);
   const catalog = await s.audio.catalog();
-  assert.equal(catalog.models.length, 2);
+  assert.equal(catalog.models.length, 3);
   assert.deepEqual(
     catalog.models.find((m: AudioModel) => m.id === "seed-tts-2.0")
       ?.capabilities.channels,
@@ -346,3 +347,155 @@ for (const [name, body] of Object.entries({
       );
     assert.equal(s.requests.length, 1);
   });
+
+const TTS3 = "plugin.ohmygame.doubao-voice.seed-tts-3";
+const speech3 = (
+  change: Partial<AudioGenerationRequest> = {},
+): AudioGenerationRequest => ({
+  model: { provider: TTS3, id: "doubao-seed-tts-3.0" },
+  prompt: "你好，欢迎。",
+  output: { format: "mp3", sampleRate: 44100 },
+  ...change,
+});
+const events = (...lines: object[]) =>
+  new Response(lines.map((line) => JSON.stringify(line)).join("\n") + "\n", {
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  });
+const streamed = () =>
+  events(
+    { event: "ready", session_id: "s-1" },
+    { event: "audio", audio: MP3.subarray(0, 2000).toString("base64") },
+    { event: "audio", audio: MP3.subarray(2000).toString("base64") },
+    {
+      event: "final",
+      is_final: true,
+      reason: "TTS_STREAM_FINAL_REASON_CLOSED",
+    },
+  );
+
+it("speaks Speech Synthesis 3.0 in its own voices, defaulting to 团子", async (t) => {
+  const s = await setup(t, (request) =>
+    request.url.includes("voice.cn-beijing.volces.com")
+      ? streamed()
+      : undefined,
+  );
+  const catalog = await s.audio.catalog();
+  const provider = catalog.providers.find(
+    (p: { provider: string }) => p.provider === TTS3,
+  );
+  assert.equal(provider?.listsVoices, true);
+  assert.equal(
+    provider?.defaultVoiceId,
+    "multi_female_tuanzi_v3_uranus_bigtts",
+  );
+  const page: AudioVoicePage = await s.audio.voices(TTS3, {});
+  assert.equal(page.voices.length, 69);
+  assert.ok(page.voices.every((voice) => voice.id.includes("_v3_")));
+  assert.equal(
+    page.voices.find((voice) => voice.id.includes("sichuan"))?.name,
+    "安逸川妹 · 四川话",
+  );
+  assert.equal(s.requests.length, 0, "Listing voices makes no request");
+
+  const result = await s.audio.generate(
+    speech3({ speed: 20, volume: -10, pitch: 2, style: "温柔自然" }),
+    undefined,
+    await s.journal(),
+  );
+  assert.deepEqual(result.bytes, MP3);
+  const sent = s.requests[0]!;
+  assert.equal(
+    sent.url,
+    "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/multi_female_tuanzi_v3_uranus_bigtts/streaming",
+  );
+  assert.equal(sent.headers.get("x-api-key"), "doubao-voice-test-key");
+  assert.match(sent.headers.get("x-request-id")!, /^[0-9a-f-]{36}$/);
+  assert.equal(
+    result.metadata?.providerRequestId,
+    sent.headers.get("x-request-id"),
+  );
+  assert.deepEqual(sent.body, {
+    text: "你好，欢迎。",
+    model_id: "doubao-seed-tts-3.0",
+    output_format: { format: "mp3", sample_rate: 44100 },
+    voice_settings: {
+      speed: 1.2,
+      volume: 0.9,
+      pitch: 2,
+      instructions: ["温柔自然"],
+    },
+  });
+  // The fixture is MP3, so the Ogg file is refused after decoding; only the request is checked.
+  await s.audio
+    .generate(
+      speech3({
+        voiceId: "multi_male_tim_v3_uranus_bigtts",
+        output: { format: "ogg_opus", sampleRate: 48000 },
+      }),
+      undefined,
+      await s.journal("second"),
+    )
+    .catch(() => {});
+  assert.match(
+    s.requests[1]!.url,
+    /multi_male_tim_v3_uranus_bigtts\/streaming$/,
+  );
+  assert.equal(s.requests[1]!.body!.voice_settings, undefined);
+});
+
+it("refuses 2.0 voices for 3.0 before sending and keeps a failed stream from charging twice", async (t) => {
+  let reply = () =>
+    events(
+      { event: "audio", audio: MP3.toString("base64") },
+      {
+        event: "error",
+        error: { code: "quota_exceeded", message: "quota exceeded" },
+      },
+    );
+  const s = await setup(t, (request) =>
+    request.url.includes("voice.cn-beijing.volces.com") ? reply() : undefined,
+  );
+  for (const voiceId of [
+    "zh_female_vv_uranus_bigtts",
+    "zh_female_custom_moon_bigtts",
+    "bad/voice",
+  ])
+    await assert.rejects(
+      s.audio.generate(
+        speech3({ voiceId }),
+        undefined,
+        await s.journal(`voice-${voiceId.length}`),
+      ),
+      /2\.0 voice|Invalid/,
+    );
+  assert.equal(s.requests.length, 0);
+  await assert.rejects(
+    s.audio.generate(speech3(), undefined, await s.journal("failed")),
+    /quota exceeded/,
+  );
+  await assert.rejects(
+    s.restart().audio.generate(speech3(), undefined, await s.journal("failed")),
+  );
+  assert.equal(s.requests.length, 1);
+  reply = () => events({ event: "audio", audio: MP3.toString("base64") });
+  await assert.rejects(
+    s.audio.generate(speech3(), undefined, await s.journal("cut")),
+    /ended before it finished/,
+  );
+  reply = () =>
+    new Response(
+      JSON.stringify({
+        event: "error",
+        error: {
+          type: "validation_error",
+          code: "invalid_parameters",
+          message: "text is empty",
+        },
+      }),
+      { status: 400 },
+    );
+  await assert.rejects(
+    s.audio.generate(speech3(), undefined, await s.journal("rejected")),
+    /Doubao HTTP 400: text is empty/,
+  );
+});
