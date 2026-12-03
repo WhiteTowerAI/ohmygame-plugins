@@ -110,15 +110,5 @@
   "reference.firstFrame": "首帧",
   "reference.start": "起始图",
   "reference.end": "结束图",
-  "reference.sprite": "精灵",
-  "preset.character": "角色套装",
-  "preset.character.description": "从一段描述生成八方向角色，再做行走动画、换装和法术特效。",
-  "preset.prop": "道具套装",
-  "preset.prop.description": "一个道具，再做它的动画和八个方向。",
-  "preset.map": "地图瓦片",
-  "preset.map.description": "同一主题的俯视地形、横版平台和等距方块。",
-  "preset.photo-to-sprite": "图片转精灵",
-  "preset.photo-to-sprite.description": "把连接的照片、绘画或渲染图转成像素画，去掉背景，再转成八个方向。",
-  "preset.ui-kit": "UI 套装",
-  "preset.ui-kit.description": "同一风格的按钮、血条和物品格。"
+  "reference.sprite": "精灵"
 }

@@ -110,15 +110,5 @@
   "reference.firstFrame": "First frame",
   "reference.start": "Start picture",
   "reference.end": "End picture",
-  "reference.sprite": "Sprite",
-  "preset.character": "Character kit",
-  "preset.character.description": "A character in eight directions, its walk, an outfit and a spell effect, all from one description.",
-  "preset.prop": "Prop kit",
-  "preset.prop.description": "A prop, its animation and its eight directions.",
-  "preset.map": "Map tiles",
-  "preset.map.description": "Top-down terrain, sidescroller platforms and an isometric block in one theme.",
-  "preset.photo-to-sprite": "Picture to sprite",
-  "preset.photo-to-sprite.description": "Turns a connected photo, painting or render into pixel art, removes its background and turns it to eight directions.",
-  "preset.ui-kit": "UI kit",
-  "preset.ui-kit.description": "A button, a health bar and an inventory slot in one style."
+  "reference.sprite": "Sprite"
 }

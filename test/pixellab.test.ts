@@ -333,13 +333,14 @@ it("declares every PixelLab model the plugin implements", async (t) => {
   assert.equal(s.model("pixen").supportsResolution, false);
   assert.deepEqual(s.model("character").params?.map((param: { key: string }) => param.key), ["directions", "view"]);
   assert.deepEqual(s.model("interpolation").referenceImageLabels, ["Start picture", "End picture"]);
-  // Each Asset preset is a workflow of the plugin's own models, linked in order.
-  const manifest = JSON.parse(await readFile(path.join(pluginRoot, ".ohmygame-plugin/plugin.json"), "utf8"));
+  // Each kit in the Skill chains models the plugin has.
+  const skill = await readFile(path.join(pluginRoot, "skills/pixellab-assets/SKILL.md"), "utf8");
   const ids = new Set(provider!.models.map((model: { id: string }) => model.id));
-  for (const preset of manifest.contributes.canvasPresets) {
-    const board = JSON.parse(await readFile(path.join(pluginRoot, preset.board), "utf8"));
-    assert.ok(board.nodes.length > 1, preset.id);
-    for (const node of board.nodes) if (node.data.model) assert.ok(ids.has(node.data.model.id), `${preset.id} ${node.data.model.id}`);
+  const kits = skill.split("## Workflows")[1]!.split("\n## ")[0]!;
+  for (const row of kits.split("\n").filter((line) => /^\| [A-Z]/.test(line) && !line.startsWith("| Kit"))) {
+    const models = [...row.matchAll(/`([a-z0-9-]+)`(?= \(| →| from|,|$| once)/g)].map((match) => match[1]!);
+    assert.ok(models.length > 0, row);
+    for (const id of models) assert.ok(ids.has(id), `${row.slice(0, 20)} ${id}`);
   }
 });
 

@@ -2,8 +2,8 @@
 
 An optional OhMyGame plugin for [PixelLab](https://www.pixellab.ai/): pixel
 art, characters, objects, animations, rotations, tilesets, tiles, effects, UI
-and pixel-art edits, as models in the Image node, with presets in Asset
-presets. Requires OhMyGame plugin API **2.38**. It is not preinstalled; add it from the plugin market.
+and pixel-art edits, as models in the Image node. Requires OhMyGame plugin API
+**2.38**. It is not preinstalled; add it from the plugin market.
 
 ## Connect
 
@@ -60,11 +60,11 @@ for them; the models marked *aspect* offer aspect ratios. Settings in
 | | Tiles (Pro) (`tiles-pro`) | `create-tiles-pro` | Description | First 32px top-down tile |
 | Effects | Effect (`vfx`) | `vfx` | Description; optional sprite; *quality* (lite or pro) | GIF |
 
-Asset presets shows a PixelLab pack of five workflows, each a few linked
-Image nodes with example prompts: a character kit (eight directions, walk,
-outfit, spell effect), a prop kit (prop, animation, eight directions), map
-tiles, picture to sprite (pixel art, background removed, eight rotations) and
-a UI kit. Single models stay in the Image node's model list.
+The plugin's `pixellab-assets` Skill tells the agent which models to chain for
+a character kit (eight directions, walk, outfit, spell effect), a prop kit
+(prop, animation, eight directions), map tiles, picture to sprite (pixel art,
+background removed, eight rotations) and a UI kit, so ask the agent for one.
+Single models stay in the Image node's model list.
 
 Frame results are composed by the app into a GIF. References larger than each
 model's limit are scaled down by the app with nearest-neighbour sampling

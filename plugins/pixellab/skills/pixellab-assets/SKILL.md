@@ -45,6 +45,20 @@ quality.
   `params: { "upper": "shallow water", "transition": "sand" }`. The plugin
   refuses a top-down tileset without `upper`.
 
+## Workflows
+
+Kits of matching assets. Make the first asset, show it, and pass its file in
+`imagePaths` to each later step, so every step keeps its design. In a project
+with a canvas, each result lands on the board as its own node.
+
+| Kit | Steps |
+|---|---|
+| Character | `character-8` from the description; then, each from the character: `frame-animation` (`walk in place`), `character-state` (the outfit, such as `wearing a red hooded cloak`), `vfx` (a spell around it) |
+| Prop | `object` from the description; then, from the prop: `object-animation` (the motion, such as `opening slowly`), `object-8` (no prompt) |
+| Map tiles | In one theme, no references: `tileset` (lower terrain, setting `upper`), `tileset-sidescroller` (platform material), `isometric-tile` (one block) |
+| Picture to sprite | The person's photo, painting or render → `to-pixel-art-pro-flash` → `remove-background` → `rotations-8`, each from the step before |
+| UI kit | `ui` once per element, such as a button, a health bar and an inventory slot, naming the same style each time |
+
 ## Settings
 
 Some models take settings of their own as `params` in `generate_image`;

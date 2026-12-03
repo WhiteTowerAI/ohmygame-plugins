@@ -612,13 +612,6 @@
         }
       }
     ],
-    "canvasPresets": [
-      { "id": "character", "title": "%preset.character%", "description": "%preset.character.description%", "board": "./presets/character.json", "preview": "./presets/character.gif" },
-      { "id": "prop", "title": "%preset.prop%", "description": "%preset.prop.description%", "board": "./presets/prop.json", "preview": "./presets/prop.gif" },
-      { "id": "map", "title": "%preset.map%", "description": "%preset.map.description%", "board": "./presets/map.json", "preview": "./presets/map.png" },
-      { "id": "photo-to-sprite", "title": "%preset.photo-to-sprite%", "description": "%preset.photo-to-sprite.description%", "board": "./presets/photo-to-sprite.json", "preview": "./presets/photo-to-sprite.png" },
-      { "id": "ui-kit", "title": "%preset.ui-kit%", "description": "%preset.ui-kit.description%", "board": "./presets/ui-kit.json", "preview": "./presets/ui-kit.png" }
-    ],
     "skills": "./skills/"
   }
 }

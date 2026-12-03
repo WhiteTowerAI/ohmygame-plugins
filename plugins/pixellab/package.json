@@ -20,7 +20,6 @@
     "assets",
     "locales",
     "media",
-    "presets",
     "skills"
   ],
   "publishConfig": {
