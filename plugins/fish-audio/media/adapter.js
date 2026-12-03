@@ -1,5 +1,6 @@
 const API = "https://api.fish.audio";
-const MODELS = new Set(["s2.1-pro", "s2.1-pro-free"]);
+// S3 Pro Free replaces S2.1 Pro Free, which Fish no longer lists.
+const MODELS = new Set(["s3-pro", "s3-pro-free", "s2.1-pro"]);
 const RATES = { mp3: [32000, 44100], wav: [8000, 16000, 24000, 32000, 44100] };
 const PAGE_SIZE = 50;
 
@@ -12,7 +13,7 @@ async function failure(response) {
 export default {
   audio: {
     async start(input, host) {
-      // Fish falls back to a paid model for an unknown model header. Never allow that fallback.
+      // Fish falls back to paid S2.1 Pro for an unknown model header. Never allow that fallback.
       if (!MODELS.has(input.model)) return { error: "The selected Fish Audio model is unavailable." };
       if (!input.voiceId) return { error: "Choose a Fish Audio voice." };
       const rates = RATES[input.format];

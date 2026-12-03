@@ -117,16 +117,16 @@ async function setup(t: TestContext, reply?: Reply) {
 }
 
 
-it("installs two Beta speech models and an actual logo, then sends the chosen model and prosody", async (t) => {
+it("installs three Beta speech models and an actual logo, then sends the chosen model and prosody", async (t) => {
   const s = await setup(t);
   const catalog: AudioModelCatalog = await s.audio.catalog();
-  assert.deepEqual(catalog.models.map(m => m.id), ["s2.1-pro", "s2.1-pro-free"]);
+  assert.deepEqual(catalog.models.map(m => m.id), ["s3-pro", "s3-pro-free", "s2.1-pro"]);
   assert.ok(catalog.models.every(m => m.capabilities.produces.join() === "speech"));
   const manifest = s.services.index.get("ohmygame/fish-audio")!.manifest;
   assert.equal(manifest.beta, true);
   assert.equal(manifest.icon, "./assets/icon.png");
   assert.ok((await readFile(path.join(pluginRoot, "assets/icon.png"))).length > 1000);
-  for (const model of ["s2.1-pro", "s2.1-pro-free"]) {
+  for (const model of ["s3-pro", "s3-pro-free", "s2.1-pro"]) {
     const result = await s.audio.generate({ ...input(model), speed: 50 }, undefined, await s.journal(model.replaceAll(".", "-")));
     assert.ok(Buffer.from(result.bytes).equals(MP3));
     const sent = s.requests.at(-1)!;
@@ -213,8 +213,11 @@ it("shows public voices for an empty workspace and rejects invalid pagination", 
 it("refuses unknown model headers instead of allowing Fish's paid fallback", async () => {
   const adapter = (await import(pathToFileURL(path.join(pluginRoot, "media/adapter.js")).href)).default;
   let calls = 0;
-  const result = await adapter.audio.start({ model: "s2.1-pro-fre", voiceId: "voice", format: "mp3", prompt: "Hello" }, { submit: () => { calls++; } });
-  assert.match(result.error, /unavailable/);
+  // Including S2.1 Pro Free, which Fish no longer lists: a node saved with it must not reach paid S2.1 Pro.
+  for (const model of ["s2.1-pro-fre", "s2.1-pro-free"]) {
+    const result = await adapter.audio.start({ model, voiceId: "voice", format: "mp3", prompt: "Hello" }, { submit: () => { calls++; } });
+    assert.match(result.error, /unavailable/);
+  }
   assert.equal(calls, 0);
 });
 
