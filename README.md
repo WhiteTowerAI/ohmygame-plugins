@@ -14,6 +14,11 @@ publisher only this organization can use:
   game workflows and creative-tool plugins, packaged here with their original
   IDs and runtime contents. App #823 supplies the migration loader; the app
   cutover will pin the published versions before replacing bundled copies.
+  Two of them, `web-game-studio` and `game-studio`, held only Skills: since app
+  beta.5.13 they ship as preinstalled Skills from
+  [ohmygame-skills](https://github.com/WhiteTowerAI/ohmygame-skills), the app
+  removes the plugins on upgrade, and their folders and releases are gone from
+  here (app #1301).
 - Model providers, one plugin each, so a person adds only those they use:
   [`siliconflow-cn`](plugins/siliconflow-cn), [`modelscope`](plugins/modelscope),
   [`command-code`](plugins/command-code) and [`fal`](plugins/fal) (images, video,
