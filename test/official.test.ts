@@ -72,8 +72,8 @@ describe("official plugins", async () => {
 });
 
 const PREINSTALLED = new Set([
-  "aseprite", "blender", "cocos-creator", "douyin-minigame", "game-studio",
-  "godot", "taptap", "taptap-maker", "tiled", "unity", "unreal-engine", "web-game-studio",
+  "aseprite", "blender", "cocos-creator", "douyin-minigame",
+  "godot", "taptap", "taptap-maker", "tiled", "unity", "unreal-engine",
   "wechat-minigame",
 ]);
 
