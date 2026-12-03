@@ -32,6 +32,18 @@ async function read(response) {
     ),
   };
 }
+// Only a structured 4xx rejection establishes that the request was refused.
+// A timeout, 5xx, redirect or unreadable response must never start a second paid task.
+function rejected(response, answer) {
+  return (
+    response.status >= 400 &&
+    response.status < 500 &&
+    response.status !== 408 &&
+    Boolean(answer && answer.error) &&
+    typeof answer.error.code === "string" &&
+    Boolean(answer.error.code)
+  );
+}
 function retryAfter(response) {
   const seconds = Number(response.headers["retry-after"]);
   return Number.isFinite(seconds) && seconds > 0
@@ -40,8 +52,79 @@ function retryAfter(response) {
 }
 const dataUrl = (image) =>
   `data:${image.mediaType.toLowerCase()};base64,${image.base64}`;
+function control(value, min, max, label) {
+  if (
+    value !== undefined &&
+    (!Number.isInteger(value) || value < min || value > max)
+  )
+    throw new Error(`${label} must be a whole number from ${min} to ${max}.`);
+}
 
 export default {
+  // Seed Audio 1.5 answers synchronously with a download URL, so one paid
+  // submission covers the whole generation.
+  audio: {
+    async start(input, host) {
+      if (!input.prompt.trim())
+        return { error: "Enter the lines to speak for Seed Audio." };
+      control(input.speed, -50, 100, "Speech rate");
+      control(input.pitch, -12, 12, "Pitch");
+      control(input.volume, -50, 100, "Volume");
+      const audioConfig = {
+        ...(input.sampleRate ? { sample_rate: input.sampleRate } : {}),
+        ...(input.speed ? { speech_rate: input.speed } : {}),
+        ...(input.pitch ? { pitch_rate: input.pitch } : {}),
+        ...(input.volume ? { loudness_rate: input.volume } : {}),
+      };
+      const response = await host.submit(
+        "generate-audio",
+        BASES.ark + "/contents/generations",
+        {
+          method: "POST",
+          auth: true,
+          json: {
+            model: input.model,
+            content: [{ type: "text", text: input.prompt }],
+            output_format: input.format || "mp3",
+            ...(Object.keys(audioConfig).length
+              ? { audio_config: audioConfig }
+              : {}),
+            watermark: false,
+          },
+        },
+      );
+      const { answer, message } = await read(response);
+      // As with video, only a structured rejection ends the paid step; anything
+      // ambiguous keeps the receipt so a retry can't charge twice.
+      if (!response.ok && !rejected(response, answer)) throw new Error(message);
+      if (!response.ok || (answer && answer.error)) return { error: message };
+      const audio =
+        answer &&
+        answer.content &&
+        Array.isArray(answer.content.audios) &&
+        answer.content.audios[0];
+      if (!audio || typeof audio.url !== "string" || !audio.url)
+        throw new Error(
+          "Seed Audio returned no audio. Check your account before creating another.",
+        );
+      const duration = answer.usage && answer.usage.duration_ms;
+      return {
+        outputs: [
+          {
+            url: audio.url,
+            ...(typeof answer.id === "string" &&
+            answer.id.trim() &&
+            answer.id.length <= 512
+              ? { requestId: answer.id }
+              : {}),
+            ...(Number.isInteger(duration) && duration >= 0
+              ? { originalDurationMs: duration }
+              : {}),
+          },
+        ],
+      };
+    },
+  },
   image: {
     async start(input, host) {
       const data = input.modelData;
@@ -141,18 +224,7 @@ export default {
       });
       const { answer, message } = await read(response);
       if (!response.ok) {
-        // Only a structured 4xx rejection establishes that the request was refused.
-        // A timeout, 5xx, redirect or unreadable response must never start a second paid task.
-        if (
-          response.status >= 400 &&
-          response.status < 500 &&
-          response.status !== 408 &&
-          answer &&
-          answer.error &&
-          typeof answer.error.code === "string" &&
-          answer.error.code
-        )
-          return { error: message };
+        if (rejected(response, answer)) return { error: message };
         throw new Error(message);
       }
       if (!answer || !validId(answer.id))

@@ -1,11 +1,12 @@
 {
   "plugin.name": "Seedream & Seedance",
-  "plugin.description": "Create images and videos with your Ark or BytePlus account.",
-  "plugin.longDescription": "Seedream images and Seedance 2.5/2.0 videos, with independent Ark and BytePlus keys. Ark images and videos share one key. Supports image references and first/last frames. Video tasks can resume after restart. Stop ends local waiting; remote work may continue and incur charges. Existing built-in settings are not migrated by this plugin.",
+  "plugin.description": "Create images, videos and speech with your Ark or BytePlus account.",
+  "plugin.longDescription": "Seedream images, Seedance 2.5/2.0 videos and Seed Audio 1.5 speech, with independent Ark and BytePlus keys. Ark images, videos and speech share one key. Supports image references and first/last frames. Video tasks can resume after restart. Stop ends local waiting; remote work may continue and incur charges. Existing built-in settings are not migrated by this plugin.",
   "config.ark.title": "Volcengine Ark API key",
-  "config.ark.description": "Used for Seedream images and Seedance videos in China.",
+  "config.ark.description": "Used for Seedream images, Seedance videos and Seed Audio speech in China.",
   "config.byteplus.title": "BytePlus ModelArk API key",
   "config.byteplus.description": "Used only for Dreamina Seedance videos in your BytePlus account.",
   "provider.ark": "Volcengine Ark (plugin)",
-  "provider.byteplus": "BytePlus ModelArk (plugin)"
+  "provider.byteplus": "BytePlus ModelArk (plugin)",
+  "model.seedAudio.description": "Speech from a prompt, with optional sound effects and background music. The prompt must include the exact lines; music alone isn't supported."
 }
