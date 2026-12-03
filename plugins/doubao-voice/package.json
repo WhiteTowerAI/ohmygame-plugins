@@ -1,7 +1,7 @@
 {
   "name": "@ohmygame/doubao-voice",
-  "version": "0.1.1",
-  "description": "Doubao speech synthesis and Seed Audio generation for OhMyGame.",
+  "version": "0.2.0",
+  "description": "Doubao speech synthesis 2.0 and 3.0 and Seed Audio generation for OhMyGame.",
   "keywords": [
     "ohmygame-plugin",
     "model-provider",
