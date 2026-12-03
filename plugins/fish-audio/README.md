@@ -1,8 +1,8 @@
 # Fish Audio (Beta)
 
 An optional connection to the official Fish Audio API. Requires OhMyGame plugin
-API **2.25** (current `dev`). It offers **S2.1 Pro** and **S2.1 Pro Free** for
-single-speaker speech, with voice search, speed control and mono MP3/WAV output.
+API **2.25** (current `dev`). It offers **S3 Pro**, **S3 Pro Free** and
+**S2.1 Pro** for single-speaker speech, with voice search, speed control and mono MP3/WAV output.
 Availability and quota depend on your Fish Audio account and chosen model.
 
 ## Connect
@@ -45,8 +45,8 @@ Develop enabled.
 - Generate a short Chinese line and an English line. Check the words, voice,
   playback and saved Library/canvas asset. Compare 1× and a slower speed.
 - Generate MP3 at 44.1 kHz and WAV at 16 kHz; verify both play and export.
-- If your account supports S2.1 Pro Free, explicitly select it and verify it;
-  quota/model-access errors should be readable and must not switch to Pro.
+- Select S3 Pro Free and verify it; quota/model-access errors should be
+  readable and must not switch to a paid model. Then try S3 Pro.
 - Reopen the project and verify model, voice and output settings. Quit during a
   generation: either recover a confirmed result or show the uncertain response;
   it must not silently start a second billable request.
@@ -59,7 +59,12 @@ recovery. They do not establish live service availability or speech quality.
 
 ## Official contracts
 
-Checked 2026-11-15:
+Checked 2026-12-03. S3 Pro Free replaces S2.1 Pro Free, which 0.2.0 drops:
+an unknown model header falls back to paid S2.1 Pro, so the plugin no longer
+sends it. Nodes saved with S2.1 Pro Free show it as unavailable until another
+model is chosen.
+
+- [S3 Pro and S3 Pro Free](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro.md)
 
 - [TTS request and formats](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)
 - [Voice model listing](https://docs.fish.audio/api-reference/endpoint/model/list-models)

@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.ohmygame.ai/schema/plugin-2.json",
   "id": "ohmygame/fish-audio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "ohmygame-api": "^2.25.0"
   },
@@ -42,8 +42,8 @@
             "listVoices": true,
             "models": [
               {
-                "id": "s2.1-pro",
-                "title": "S2.1 Pro",
+                "id": "s3-pro",
+                "title": "S3 Pro",
                 "kinds": [
                   "speech"
                 ],
@@ -75,8 +75,41 @@
                 ]
               },
               {
-                "id": "s2.1-pro-free",
-                "title": "S2.1 Pro Free",
+                "id": "s3-pro-free",
+                "title": "S3 Pro Free",
+                "kinds": [
+                  "speech"
+                ],
+                "readsText": true,
+                "speaker": true,
+                "formats": [
+                  "mp3",
+                  "wav"
+                ],
+                "sampleRatesByFormat": {
+                  "mp3": [
+                    32000,
+                    44100
+                  ],
+                  "wav": [
+                    8000,
+                    16000,
+                    24000,
+                    32000,
+                    44100
+                  ]
+                },
+                "channels": [
+                  1
+                ],
+                "speedRange": [
+                  -50,
+                  100
+                ]
+              },
+              {
+                "id": "s2.1-pro",
+                "title": "S2.1 Pro",
                 "kinds": [
                   "speech"
                 ],
