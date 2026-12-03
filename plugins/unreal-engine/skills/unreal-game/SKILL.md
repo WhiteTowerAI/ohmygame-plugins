@@ -5,18 +5,8 @@ description: Inspect Unreal projects and edit levels or actors through the offic
 
 # Unreal Game
 
-Read the `.uproject`, engine association, `Config/`, and source modules. Keep the engine version and enabled plugins.
+Read `.uproject`, `EngineAssociation`, `Config/`, and source modules first, preserving the engine version and enabled plugins without installing community bridges.
 
-## Connect
-
-The official experimental **Model Context Protocol** Editor plugin is documented for UE 5.8; confirm the actual Editor includes it. Enabling the plugin and its toolsets changes the project, so do it only when the task needs Editor operations, and enable only the toolsets needed.
-
-Start the server in that Editor's console with `ModelContextProtocol.StartServer` (default `http://127.0.0.1:8000/mcp`) and make this plugin's **Local Unreal MCP URL** match. Keep it on loopback because it is unauthenticated; the plugin only connects to `127.0.0.1` or `localhost`. With several Editors, use separate ports and confirm the project and level with read-only tools before editing.
-
-In the default tool-search mode the server lists only `list_toolsets`, `describe_toolset`, and `call_tool`. Describe a toolset before calling its tools. Call tools one at a time and wait for each result, because they run on the game thread. Blueprint graph editing, viewport capture, input, and Play-in-Editor exist only when a toolset provides them.
-
-## Change and verify
-
-Change `.uasset` and `.umap` files only through the Editor. Edit C++ and config files normally and read the build diagnostics. Read back actor names, transforms, and properties, then save and reopen the level to confirm persistence. Package only on request, using the project's existing UAT/BuildCookRun recipe. Stop a server you started with `ModelContextProtocol.StopServer`.
-
-Without the official MCP, use the project's existing build scripts and report which Editor operations are unavailable. Do not install a community bridge or migrate the engine.
+- **Unreal MCP connection**: Confirm the Editor includes the experimental **Model Context Protocol** plugin (documented for UE 5.8), enabling only needed toolsets when Editor mutations are required. Start `ModelContextProtocol.StartServer` in the Editor console matching **Local Unreal MCP URL** on `127.0.0.1` / `localhost` (using distinct ports and read-only project/level checks when multiple Editors run).
+- **Tool execution**: In tool-search mode (`list_toolsets`, `describe_toolset`, `call_tool`), describe a toolset before calling it and invoke one tool at a time sequentially (game-thread execution). Without official MCP, use project build scripts and report unavailable Editor actions.
+- **Edit & verify**: Modify `.uasset` / `.umap` only via Editor tools while editing C++ and configs directly. Read back actor transforms/properties, save and reopen levels to verify persistence, package via existing UAT/BuildCookRun recipes only on request, and stop any server you started (`ModelContextProtocol.StopServer`).

@@ -5,26 +5,15 @@ description: Create or edit Godot projects, scenes, GDScript, and imported asset
 
 # Godot Game
 
-Read `project.godot` first. Keep the project's Godot version, renderer, input map, and scene layout; do not migrate the engine or rewrite settings as setup.
+Read `project.godot` first, preserving the project's Godot version, renderer, input map, scene layout, `.uid` files (UID tools require Godot 4.4+), and unedited `.godot/` cache.
 
 ## Tools
 
-Start with `godot_status`: it says which Godot executable the project uses, its version, and whether the web export templates are installed. If Godot is missing, ask the user to install Godot 4.3 or later, or to set its executable in the Godot plugin's settings.
+- **`godot_status`**: Check the configured Godot executable, version, and Web export templates first (ask the user to install Godot 4.3+ or set its path in Godot plugin settings if missing).
+- **`run_headless` / `run_game`**: Run `run_headless` on edited scenes to catch script/resource errors (raising `frames` only for timing checks). Use `run_game` (`args` via `OS.get_cmdline_user_args()`, `env`, default 60 headless frames, or `headless: false` for native window traces) for project-defined tests.
+- **Godot MCP**: Pass the project's absolute path to create scenes/nodes, load sprites, or call `run_project` / `get_debug_output` / `stop_project` (always stop runs you start; MCP cannot capture frames or send input, so note remaining visual checks).
 
-After script or scene edits, use `run_headless` on the affected `scene`; fix introduced errors and report unrelated ones. Increase `frames` only for a timing or lifecycle check.
+## Project Targets & Assets
 
-For a project-defined test, use `run_game` with `args` (read by `OS.get_cmdline_user_args()`) and per-run `env` values. It defaults to 60 headless frames. For a rendering trace that needs a native window, for example, pass `{"headless":false,"frames":600,"args":["--trace"]}` if the project implements that flag. Check the returned log and any artifacts the project writes.
-
-The Godot MCP server uses the same Godot and takes the project's absolute path. Use it to create scenes and nodes, load sprites, and run the game with `run_project`, `get_debug_output`, and `stop_project`; stop what you started. It cannot capture the viewport or send gameplay input, so name the visual checks the user still needs.
-
-Edit GDScript, scenes and text resources with file tools. Preserve `.uid` files and resource references (UID tools need Godot 4.4+). Never edit `.godot/`; Godot regenerates its import cache.
-
-## Godot game projects
-
-In a Godot game project, the game panel plays a web build. `export_web` rebuilds it into `.ohmygame/build/web`; the panel also rebuilds when it starts. Keep the project on the Compatibility renderer and avoid features the web export lacks (threads, GDExtension, some audio and file APIs), and keep the `Web` preset in `export_presets.cfg`. If `godot_status` says the web templates are missing, ask the user to install them in Godot (Editor > Manage Export Templates). The person can still use **Run in Godot** for the full engine.
-
-In other projects, the Godot project may target any platform: keep its renderer and export presets, and don't add a web export unless asked.
-
-## Assets
-
-Prefer GLB for 3D assets and keep editable sources outside imported folders or behind `.gdignore`. Put gameplay scripts and collision in a wrapper or inherited scene so reimporting the model keeps them. After import, check scale, orientation, pivots, materials, and animation names; glTF already converts axes.
+- **`godot-game` projects**: Preview runs `.ohmygame/build/web` via `export_web` (or **Run in Godot** for native). Keep the Compatibility renderer, `Web` preset in `export_presets.cfg`, and Web-compatible APIs (no threads/GDExtension); ask the user to install missing Web templates (`Editor > Manage Export Templates`). In `general` projects, keep existing targets without adding Web export unless asked.
+- **3D assets**: Prefer GLB, keep editable source files outside imported folders or behind `.gdignore`, attach scripts/collisions on wrapper or inherited scenes so reimports stay non-destructive, and verify scale, pivots, materials, and clip names (glTF handles axis conversion).

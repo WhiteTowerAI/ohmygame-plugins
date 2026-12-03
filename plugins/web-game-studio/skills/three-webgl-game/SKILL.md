@@ -1,36 +1,12 @@
 ---
 name: three-webgl-game
-description: Build and modify plain Three.js browser games with TypeScript, Vite, scene and camera control, GLB assets, physics, DOM HUD, and WebGL diagnostics.
+description: Build and modify plain Three.js browser games with TypeScript, Vite, explicit camera rigs, GLB assets, physics, DOM HUD, and WebGL safety.
 ---
 
 # Three WebGL Game
 
-Use this skill when the project wants direct control over a Three.js scene, camera, renderer, and game loop. Preserve another working 3D engine unless the user explicitly requests a migration.
+Preserve another working 3D engine unless asked to migrate; use plain Three.js for direct imperative control over scene, camera, renderer, and loop.
 
-## Runtime Boundaries
-
-- Keep rules, AI, progression, quests, timers, and save state outside Three.js objects.
-- Treat the scene graph as a rendering adapter over game state.
-- Separate systems where ownership or lifecycle requires it; do not create a module for every scene concern.
-- Make the camera mode explicit: orbit, follow, chase, rail, first-person, or authored cuts.
-- Use GLB or glTF 2.0 for shipped 3D assets.
-- Use a proven physics library such as Rapier when meaningful collision response is required.
-- Keep HUD, menus, inventory, and settings in DOM by default.
-
-## Feature And Bug Work
-
-- Trace changes across simulation, render adapters, physics, camera, input, UI, and asset loading; edit only the layers the behavior actually crosses.
-- Diagnose blank scenes through renderer size, camera framing, lighting, object transforms, loading failures, and WebGL errors before rewriting scene code.
-- Diagnose movement or collision bugs at the simulation-to-physics boundary rather than compensating with mesh transforms.
-
-## Browser Safety
-
-- Handle resize and device pixel ratio deliberately.
-- Dispose replaced geometry, materials, textures, controls, and event listeners.
-- Keep post-processing optional and measurable.
-- Plan for loading, errors, and WebGL context loss when the game depends on large or fragile GPU resources.
-- Keep the first playable view visually open; reveal secondary panels on demand.
-
-## Verification
-
-Check affected rendering, framing or interactions; test resize when sizing changes. Use `../web-3d-asset-pipeline/SKILL.md` for asset shipping and `../game-playtest/SKILL.md` to select browser checks.
+- **Simulation vs scene**: Keep rules, AI, timers, and save state outside Three.js `Object3D` nodes, treating the scene graph as a render adapter and fixing movement/collision bugs at the simulation-or-physics boundary (e.g. Rapier) rather than patching mesh transforms.
+- **Camera, UI & assets**: Choose an explicit camera rig (orbit, follow, chase, rail, or first-person), keep HUD/menus/inventories in DOM overlays that gate pointer/camera controls, and ship 3D models as GLB/glTF 2.0 via [Web 3D Asset Pipeline](../web-3d-asset-pipeline/SKILL.md).
+- **Iframe & WebGL safety**: Handle container resize and capped `devicePixelRatio` cleanly inside OhMyGame's iframe, dispose replaced geometries/materials/textures/listeners, and diagnose blank renders via canvas size, camera frustum, lighting, transforms, asset network requests, and WebGL errors before rewriting scene code. Verify with [Game Playtest](../game-playtest/SKILL.md).

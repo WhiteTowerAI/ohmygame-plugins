@@ -1,53 +1,24 @@
 ---
 name: web-game-foundations
-description: Set or repair browser-game architecture, including engine choice, game-state ownership, input, assets, save data, debugging, and performance boundaries.
+description: Set or repair browser-game architecture, including engine choice, state ownership, input mapping, DOM HUD, manifest assets, saves, multiplayer, and economy balance.
 ---
 
 # Web Game Foundations
 
-Use this skill for architecture decisions or cross-cutting changes. For focused work in an established project, preserve its working boundaries and change only what the request requires.
+Preserve working architecture in established projects. For new browser games, choose Phaser (2D), plain Three.js (imperative 3D), React Three Fiber (only when React state/UI hosting is required), or raw Canvas/WebGL (small scope).
 
-## Choose The Runtime
+## Core Boundaries
 
-- Preserve the existing runtime for features and bug fixes unless it blocks the requested outcome.
-- Prefer Phaser for a new sprite, tilemap, arcade, tactics, or side-view 2D game.
-- Prefer plain Three.js for a new imperative 3D runtime in TypeScript or Vite.
-- Prefer React Three Fiber only when React state and composition are genuine requirements.
-- Keep a working Canvas, Babylon.js, PlayCanvas, or custom runtime when the user or project has already chosen it.
+- **Simulation vs view**: Keep rules, timers, progression, and saves independent of scene/component teardown so pause, resume, restart, and reconnect share clean state transitions.
+- **Input & UI**: Map keyboard, pointer, touch, and gamepad inputs to named actions in one module; render text-heavy HUD, menus, and settings in DOM overlays while gating underlying canvas/camera input.
+- **Assets & saves**: Reference shipped assets in `src/` or `public/` via stable manifest keys. Store versioned JSON saves, migrating on load and never overwriting unreadable data (use `game_sdk_setup` only when cloud saves, leaderboards, or OhMyGame sign-in are requested).
 
-## Stable Boundaries
+## Multiplayer (`multiplayer_setup`)
 
-- Keep rules, entity identity, timers, progression and saves independent of UI wording, cameras and view lifetimes. Share transitions across input paths; define relevant pause, resume, restart and reconnect behavior. Presentation adapts this state into the game's scenes, audio and UI.
-- Map keyboard, pointer, touch, and gamepad inputs to named game actions in one place.
-- Keep text-heavy HUD and menus in DOM unless the visual design requires canvas or WebGL UI.
-- Address assets through stable manifest keys rather than scattering file paths through gameplay code.
-- Preserve existing saves. Store versioned, serializable state; migrate on load and refuse destructive writes when data cannot be read. Verify recovery with the actual identity and storage location. Isolate test progress from the user's session.
-- Keep debug and performance probes removable or easy to disable.
+Use OhMyGame's Colyseus service and follow the `src/ohmygame/README.md` written by `multiplayer_setup` rather than custom WebRTC/PeerJS stacks:
+- **Execution & trust**: Built-in adapters run on the service; `host` (turn-based or `playerView`), `lockstep` (deterministic realtime), and `owner` (per-page casual/physics, optional `{ p2p: true }`) run in browsers and never submit to `game.leaderboard`.
+- **Identity & lifecycle**: Keep default `localStorage` identity (tabs in one browser share one player; test extra seats in private windows or separate `game_use` sessions). Separate transport status from room `phase`, handle command rejections and `reconnect()`, and note that local daemon rooms reset when OhMyGame quits.
 
-Use the engine's existing boundaries; add layers only when ownership or lifecycle requires them. Validate external input, saves, permissions and shared writes; trust established internal types and contracts. Add guards, retries, fallbacks or compatibility only for concrete failure modes, with explicit recovery; never hide errors with defaults.
+## Progression & Economy
 
-## Multiplayer
-
-Use OhMyGame's Colyseus integration unless the user explicitly requests another stack. Read `multiplayer_setup`'s current schema and generated SDK guide rather than assuming a fixed adapter list. The service keeps rooms; the mode determines who executes rules. Built-in rules run on the service; custom rules run on a browser host or in deterministic lockstep; owner rooms let each page run its own player. Do not claim server-authoritative results for browser-owned rules. Follow the guide's leaderboard restrictions and owner-only scope of SDK p2p.
-
-Keep connection, room membership, game phase and local presentation distinct. Handle invalid commands, join failures, disconnect, refresh, reconnect and host changes where applicable. Test independent player identities and the requested room size, checking what each player can see and do. Keep the SDK's default localStorage identity: two tabs share a player; use a private window or another browser, not per-tab storage, for another player.
-
-Local rooms do not survive the daemon stopping. Verify recovery with the same identity and actual saved state. Public deployment is separate from local setup and must match the rules and build. Report missing services or unsupported requirements explicitly rather than silently substituting a backend. An explicitly requested alternative may have separate hosting requirements.
-
-## Progression And Economy
-
-When changing progression or an economy, check reachability before estimating completion time. Trace sources, sinks, capacities, unlocks, permanent bonuses and positive feedback together. Compare early, middle and late milestones under representative player choices, stating assumptions about claiming rewards, spending and randomness. Keep comparable baselines; inspect ranges and failure cases, not just averages. A tuning slider exposes parameters; it does not establish balance.
-
-## Before Implementation
-
-For a new or substantially changed game, establish:
-
-- player fantasy and primary verbs
-- core loop, success, failure, and restart behavior
-- camera and input model
-- simulation and rendering ownership
-- asset organization and loading states
-- HUD and menu surfaces
-- save, debug, and performance expectations
-
-Once the stack is clear, continue with the relevant runtime skill rather than expanding the architecture indefinitely.
+Verify milestone reachability before tuning pace by tracing sources, sinks, caps, unlocks, and feedback loops across early, mid, and late play under both optimal and poor player choices.

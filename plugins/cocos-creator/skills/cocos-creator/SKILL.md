@@ -5,20 +5,13 @@ description: Develop Cocos Creator 3.x scenes, TypeScript components, and assets
 
 # Cocos Creator
 
-Read the project's Creator version from `package.json` (`creator.version`) and use the matching editor installed through Cocos Dashboard; do not migrate the project. Dashboard keeps each version in its own folder, commonly `/Applications/Cocos/Creator/<VERSION>/CocosCreator.app/Contents/MacOS/CocosCreator` on macOS and `ProgramData/cocos/editors/Creator/<VERSION>/CocosCreator.exe` on Windows; its settings can move editors elsewhere. On Windows the install can be on any drive: also check Start menu shortcuts and their targets (`%ProgramData%` and `%APPDATA%` under `Microsoft/Windows/Start Menu/Programs`). If none is found, ask the user for the executable's path instead of reporting it as not installed. This workflow targets Creator 3.8 LTS.
+Read `creator.version` from `package.json` (targeting Creator 3.8 LTS) and locate the matching Cocos Dashboard editor (`/Applications/Cocos/Creator/<VERSION>/CocosCreator.app/Contents/MacOS/CocosCreator` on macOS, `ProgramData/cocos/editors/Creator/<VERSION>/CocosCreator.exe` or Windows Start Menu shortcuts under `%ProgramData%` / `%APPDATA%`; ask the user for the path if unfound, and never migrate versions).
 
-## Edit
+- **Edit**: Preserve `.meta` UUIDs, serialized component properties, and version-matched engine APIs; never edit `library/`, `temp/`, or generated build folders as source.
+- **Build & verify**:
 
-Keep every asset's `.meta` file and UUID references. Use the engine APIs of the project's version and keep existing component registration and serialized properties. Never edit `library/`, `temp/`, or build output as source.
+  ```text
+  <CREATOR> --project <ABSOLUTE_PROJECT> --build "platform=web-mobile;debug=true"
+  ```
 
-## Build
-
-```text
-<CREATOR> --project <ABSOLUTE_PROJECT> --build "platform=web-mobile;debug=true"
-```
-
-Exit code 36 means success; 32 (invalid parameters) and 34 (build error) mean failure. Prefer a build configuration exported from Creator's Build panel, passed as `configPath=<FILE>` inside the `--build` string. The standalone `cocos-cli` cannot package mini-games.
-
-For WeChat or Douyin, also follow that platform's Skill when it is enabled. Keep one engine project with a separate build configuration and output directory per platform.
-
-Open the output in a browser or the platform's developer tool and exercise the changed behavior; a successful build proves packaging only.
+  Exit code `36` = success; `32` (bad params) and `34` (build error) = failure. Prefer exported Build panel configs (`configPath=<FILE>`), keep separate per-platform build configs/directories (standalone `cocos-cli` cannot package mini-games; pair with `wechat-minigame` or `douyin-minigame` Skills when enabled), and verify changed behavior in browser or platform DevTools.

@@ -27,12 +27,12 @@
     "processes": ["npm", "pnpm", "yarn", "bun"]
   },
   "contributes": {
-    "instructions": "This project can keep game tests in tests/game/, run by the game_test tool in real game windows, and the Automated tests panel shows them with the project's unit tests. Follow the game-tests skill when writing them, and write each test's name in the language the person uses with you, since the Automated tests panel shows it to them. After changing a game that has tests in tests/game/, run game_test and fix what fails; when the game is wrong, fix the game, not the test, and say what was wrong. When you have checked a feature with game_use and the person may want it kept working, offer to save the steps as a game test. Give elements a test needs a data-testid, and give the game a window.__OHMYGAME_PLAYTEST__.snapshot() when a test checks its state.",
+    "instructions": "Saved browser game tests live in tests/game/ and run via game_test in real windows (shown alongside unit tests in the Automated tests panel). Read the game-tests Skill before writing them, name tests in the user's language, add data-testid attributes and window.__OHMYGAME_PLAYTEST__.snapshot() where needed, and run game_test after game changes (fixing the game rather than weakening tests when behavior regresses; offer to save verified game_use flows as tests when useful).",
     "skills": "./skills/",
     "tools": [
       {
         "name": "game_test",
-        "description": "List or run this game's saved tests in tests/game/. Each runs in fresh game windows, one per player, step by step, and reports which passed and, for the first failure, the step, what was wrong and the game's recent console messages. The person sees the same results, with the frame where each failed, in the Automated tests panel. The game-tests skill gives the file format and what to test first.",
+        "description": "List or run saved game tests in tests/game/ across fresh per-player windows, returning pass/fail counts plus the failing step, assertion mismatch, and console errors (mirrored with failure frames in the Automated tests panel; see the game-tests Skill for JSON format).",
         "input": "./schemas/game-test.json",
         "timeoutSeconds": 3600
       }
