@@ -24,7 +24,8 @@ Choose checks for affected risks, not a full pass by default. Reuse project chec
 
 ## Game Use Policy
 
-- `game_use` is the OhMyGame path for game interaction and verification. Use `open`, `inspect`, `act`, `capture`, and `close`; when the person asks for a video of the game, wrap the `act` calls in `recordStart` and `recordStop` (60 seconds at most), which saves it to their Library; it starts or reuses the current project preview and does not accept arbitrary external sites.
+- `game_use` is the OhMyGame path for game interaction and verification. Use `open`, `inspect`, `act`, `capture`, and `close`; when the person asks for a video of the game, wrap the `act` calls in `recordStart` and `recordStop` (60 seconds at most), which saves it to the project's media; it starts or reuses the current project preview and does not accept arbitrary external sites.
+- For a multiplayer game, open one session per player: each is a separate browser and guest. `actTogether` gives several players input at the same time, and its `samples` compare every player's game state while they move; `act` moves one player while the others wait.
 - Prefer semantic targets such as role, name, test ID, or text for DOM controls. Use coordinates for the canvas playfield when the game has no semantic target.
 - Use available `snapshot`, `reset`, `setSeed` or `step` only as needed to reach or assert a state; still verify the relevant input and rendered result. Add a minimal test-only bridge only when real input cannot reliably reach or identify the affected state; gameplay must not depend on it.
 - Fall back to automation already owned by the project when the built-in runtime adapter is unavailable.
