@@ -488,3 +488,171 @@ for (const status of ["failed", "cancelled", "expired"]) {
     assert.equal(s.requests.filter((r) => r.method === "DELETE").length, 0);
   });
 }
+
+// MPEG-1 mono, 128 kbps at 44.1 kHz: synthetic demuxable silence, no vendor audio.
+const MP3 = Buffer.concat(
+  Array.from({ length: 10 }, () => {
+    const frame = Buffer.alloc(417);
+    frame.set([0xff, 0xfb, 0x90, 0xc0]);
+    return frame;
+  }),
+);
+const AUDIO_HOST = "https://ark-acg-cn-beijing.tos-cn-beijing.volces.com";
+const speech = {
+  model: {
+    provider: "plugin.ohmygame.seedance.ark",
+    id: "doubao-seed-audio-1-5-261128",
+  },
+  prompt: '旁白说："欢迎来到森林。"',
+  output: { format: "mp3" as const, sampleRate: 44100 as const },
+};
+
+async function audioSetup(t: TestContext, reply?: Reply) {
+  const [
+    { PluginServices },
+    { PluginMediaProviders },
+    { ProviderAudio },
+    { mediaTaskJournal },
+  ] = await Promise.all([
+    loadApp("plugin-services"),
+    loadApp("plugin-media-providers"),
+    loadApp("audio-generation"),
+    loadApp("media-task-journal"),
+  ]);
+  const root = await mkdtemp(path.join(tmpdir(), "ohmygame-seed-audio-"));
+  const services: Services = new PluginServices({
+    directory: path.join(root, "store"),
+  });
+  const instances: Media[] = [];
+  t.after(async () => {
+    for (const media of instances) await media.close();
+    await services.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await services.installManaged(pluginRoot, { consent: false });
+  await services.configure("ohmygame/seedance", { arkApiKey: "ark-test-key" });
+  await services.setEveryProject("ohmygame/seedance", true);
+  const requests: Request[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const request: Request = {
+      url: String(input),
+      method: init?.method ?? "GET",
+      headers: new Headers(init?.headers),
+      ...(typeof init?.body === "string"
+        ? { body: JSON.parse(init.body) }
+        : {}),
+    };
+    requests.push(request);
+    const response = await reply?.(request);
+    if (response) return response;
+    if (request.url.startsWith(AUDIO_HOST))
+      return new Response(MP3, { headers: { "content-type": "audio/mpeg" } });
+    return json({
+      id: "audio-request-1",
+      model: "doubao-seed-audio-1-5-261128",
+      content: { audios: [{ url: `${AUDIO_HOST}/result.mp3?sign=1` }] },
+      usage: { duration_ms: 2500, final_duration_ms: 2400 },
+    });
+  };
+  const restart = () => {
+    const media: Media = new PluginMediaProviders(
+      services,
+      fetcher,
+      undefined,
+      undefined,
+      root,
+    );
+    instances.push(media);
+    return new ProviderAudio(() => media.audioAdapters(() => true));
+  };
+  return {
+    audio: restart(),
+    requests,
+    restart,
+    journal: (id = "audio-1") => mediaTaskJournal(path.join(root, "tasks"), id),
+  };
+}
+
+it("makes Seed Audio 1.5 speech on the Ark key and downloads it without the key", async (t) => {
+  const s = await audioSetup(t);
+  const catalog = await s.audio.catalog();
+  const model = catalog.models.find(
+    (m: { id: string }) => m.id === speech.model.id,
+  );
+  assert.deepEqual(model?.capabilities.produces, ["speech"]);
+  const result = await s.audio.generate(
+    { ...speech, speed: 20, pitch: -3, volume: 0 },
+    undefined,
+    await s.journal(),
+  );
+  assert.deepEqual(result.bytes, MP3);
+  assert.equal(result.metadata?.providerRequestId, "audio-request-1");
+  assert.equal(result.metadata?.originalDurationMs, 2500);
+  const [sent, download] = s.requests;
+  assert.equal(
+    sent!.url,
+    "https://ark.cn-beijing.volces.com/api/v3/contents/generations",
+  );
+  assert.equal(sent!.headers.get("authorization"), "Bearer ark-test-key");
+  assert.deepEqual(sent!.body, {
+    model: "doubao-seed-audio-1-5-261128",
+    content: [{ type: "text", text: speech.prompt }],
+    output_format: "mp3",
+    audio_config: { sample_rate: 44100, speech_rate: 20, pitch_rate: -3 },
+    watermark: false,
+  });
+  assert.equal(download!.url, `${AUDIO_HOST}/result.mp3?sign=1`);
+  assert.equal(download!.headers.get("authorization"), null);
+});
+
+it("shows Ark's refusal of a prompt without lines and allows a corrected retry", async (t) => {
+  let refuse = true;
+  const s = await audioSetup(t, (request) =>
+    refuse && request.method === "POST"
+      ? json(
+          {
+            error: {
+              code: "InvalidParameter",
+              message: "the prompt must contain lines",
+            },
+          },
+          400,
+        )
+      : undefined,
+  );
+  await assert.rejects(
+    s.audio.generate(
+      { ...speech, prompt: "calm forest music" },
+      undefined,
+      await s.journal(),
+    ),
+    /must contain lines/,
+  );
+  refuse = false;
+  assert.deepEqual(
+    (await s.audio.generate(speech, undefined, await s.journal("audio-2")))
+      .bytes,
+    MP3,
+  );
+  assert.equal(s.requests.filter((r) => r.method === "POST").length, 2);
+});
+
+for (const failure of ["server", "timeout", "no-audio"] as const) {
+  it(`does not send Seed Audio again after an ambiguous ${failure} answer`, async (t) => {
+    const s = await audioSetup(t, (request) => {
+      if (request.method !== "POST") return;
+      if (failure === "server")
+        return json({ error: { code: "InternalError", message: "busy" } }, 500);
+      if (failure === "timeout")
+        return json({ error: { code: "Timeout", message: "timeout" } }, 408);
+      return json({ id: "audio-request-1", content: { audios: [] } });
+    });
+    await assert.rejects(
+      s.audio.generate(speech, undefined, await s.journal()),
+    );
+    await assert.rejects(
+      s.restart().generate(speech, undefined, await s.journal()),
+    );
+    assert.equal(s.requests.filter((r) => r.method === "POST").length, 1);
+  });
+}

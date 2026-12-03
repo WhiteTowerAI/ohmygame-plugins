@@ -1,9 +1,9 @@
 {
   "$schema": "https://www.ohmygame.ai/schema/plugin-2.json",
   "id": "ohmygame/seedance",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
-    "ohmygame-api": "^2.8.0"
+    "ohmygame-api": "^2.22.0"
   },
   "displayName": "%plugin.name%",
   "description": "%plugin.description%",
@@ -15,6 +15,7 @@
     "network": [
       "ark.cn-beijing.volces.com",
       "ark.ap-southeast.bytepluses.com",
+      "ark-acg-cn-beijing.tos-cn-beijing.volces.com",
       "ark-content-generation-cn-beijing.tos-cn-beijing.volces.com",
       "ark-content-generation-ap-southeast-1.tos-ap-southeast-1.volces.com"
     ]
@@ -202,6 +203,26 @@
                 "data": {
                   "region": "ark"
                 }
+              }
+            ]
+          },
+          "audio": {
+            "models": [
+              {
+                "id": "doubao-seed-audio-1-5-261128",
+                "title": "Seed Audio 1.5",
+                "description": "%model.seedAudio.description%",
+                "kinds": ["speech"],
+                "formats": ["mp3", "wav", "ogg_opus"],
+                "sampleRatesByFormat": {
+                  "mp3": [8000, 16000, 24000, 32000, 44100, 48000],
+                  "wav": [8000, 16000, 24000, 32000, 44100, 48000],
+                  "ogg_opus": [48000]
+                },
+                "maxTextCharacters": 10000,
+                "speedRange": [-50, 100],
+                "pitch": true,
+                "volume": true
               }
             ]
           }
