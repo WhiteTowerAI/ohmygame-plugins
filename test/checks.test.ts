@@ -54,6 +54,8 @@ describe("judgeArchive", () => {
       // The plugin API it needs, so the index can hold it until an app release has it.
       api: "^2.0.0",
     });
+    // Left out past the 64 characters the app reads, rather than fail the whole index there.
+    assert.equal((await judge(plugin({ engines: { "ohmygame-api": `^2.0.${"1".repeat(70)}` } }))).plugin?.api, undefined);
   });
 
   it("lists what its model providers make, read off what they implement", async () => {

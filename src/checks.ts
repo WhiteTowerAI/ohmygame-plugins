@@ -300,6 +300,7 @@ export async function judgePackage(app: AppChecks, root: string, expected: Expec
   const providers = (Array.isArray(manifest.contributes?.providers) ? manifest.contributes.providers : []) as { api?: unknown; media?: Record<string, unknown> }[];
   const providerKinds = PROVIDER_KINDS.filter((kind) => providers.some((provider) =>
     kind === "language" ? typeof provider?.api === "string" : Boolean(provider?.media?.[kind])));
+  // The app reads at most 64 characters of it; the package check already held it to a version range.
   const api = manifest.engines?.["ohmygame-api"];
   return {
     plugin: {
@@ -313,7 +314,7 @@ export async function judgePackage(app: AppChecks, root: string, expected: Expec
       ...(providerKinds.length ? { providerKinds } : {}),
       ...(manifest.appliesTo?.length ? { appliesTo: manifest.appliesTo } : {}),
       ...(manifest.beta ? { beta: true as const } : {}),
-      ...(typeof api === "string" ? { api } : {}),
+      ...(typeof api === "string" && api.length <= 64 ? { api } : {}),
       ...(icon ? { icon } : {}),
       ...(screenshots.length ? { screenshots } : {}),
       grants: app.capabilityGrants(manifest),

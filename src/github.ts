@@ -46,10 +46,10 @@ export interface ReleasedApi {
   api: string;
 }
 
-const APP_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const APP_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 /** Where the app declares its plugin API (OhMyGame's `src/shared/plugin-manifest.ts`). */
 const HOST_API_FILE = "src/shared/plugin-manifest.ts";
-const HOST_API = /export const PLUGIN_HOST_API_VERSION = "((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"/;
+const HOST_API = /export const PLUGIN_HOST_API_VERSION(?:\s*:\s*string)?\s*=\s*["'`]((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))["'`]/;
 
 const VERSION = "(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";
 const ROOT_TAG = new RegExp(`^v(${VERSION})$`);
@@ -165,7 +165,7 @@ export function githubApi(fetch: Fetch, token = process.env.GITHUB_TOKEN): GitHu
     },
     async releasedApi(owner, repo) {
       // Published releases only: a draft hasn't reached anyone, and the app's updater offers prereleases too.
-      const items: any[] = await get(`${API}/repos/${owner}/${repo}/releases?per_page=30`);
+      const items: any[] = await get(`${API}/repos/${owner}/${repo}/releases?per_page=100`);
       const newest = items
         .filter((item) => item.draft !== true && typeof item.tag_name === "string" && APP_TAG.test(item.tag_name) && typeof item.published_at === "string")
         .sort((a, b) => b.published_at.localeCompare(a.published_at))[0];

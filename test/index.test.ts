@@ -92,17 +92,22 @@ describe("githubApi", () => {
     const asked: string[] = [];
     const source = (api: string) => ({ content: Buffer.from(`export const PLUGIN_UI_MAJORS = ["1"];\nexport const PLUGIN_HOST_API_VERSION = "${api}";\n`).toString("base64") });
     let file: unknown = source("2.38.0");
+    let tags = [{ tag_name: "v0.0.0-beta.5.13", draft: false, published_at: "2026-12-03T11:45:29Z" }];
     const api = githubApi(async (url) => {
       asked.push(url);
       return Response.json(url.includes("/contents/") ? file : [
         { tag_name: "v0.0.0-beta.6", draft: true, published_at: null },
         { tag_name: "game-sdk-v1.0.0", draft: false, published_at: "2026-12-04T00:00:00Z" },
         { tag_name: "v0.0.0-beta.5.12", draft: false, published_at: "2026-12-01T10:23:27Z" },
-        { tag_name: "v0.0.0-beta.5.13", draft: false, published_at: "2026-12-03T11:45:29Z" },
+        ...tags,
       ]);
     }, "");
     assert.deepEqual(await api.releasedApi("WhiteTowerAI", "ohmygame"), { tag: "v0.0.0-beta.5.13", api: "2.38.0" });
     assert.equal(asked[1], "https://api.github.com/repos/WhiteTowerAI/ohmygame/contents/src/shared/plugin-manifest.ts?ref=v0.0.0-beta.5.13");
+    // Build metadata, and a typed constant.
+    tags = [{ tag_name: "v0.0.0-beta.6+build.1", draft: false, published_at: "2026-12-05T00:00:00Z" }];
+    file = { content: Buffer.from('export const PLUGIN_HOST_API_VERSION: string = "2.40.0";').toString("base64") };
+    assert.deepEqual(await api.releasedApi("WhiteTowerAI", "ohmygame"), { tag: "v0.0.0-beta.6+build.1", api: "2.40.0" });
     // Not guessed when the release doesn't say.
     file = { content: Buffer.from("export const OTHER = 1;").toString("base64") };
     await assert.rejects(api.releasedApi("WhiteTowerAI", "ohmygame"), /doesn't declare PLUGIN_HOST_API_VERSION/);
