@@ -27,8 +27,8 @@ before(async () => {
 });
 after(() => rm(scratch, { recursive: true, force: true }));
 
-const plugin = (id: string, version: string, prefix = "") => zip(Object.fromEntries(Object.entries({
-  ".ohmygame-plugin/plugin.json": JSON.stringify({ id, version, engines: { "ohmygame-api": "^2.0.0" }, displayName: "Tiles", description: "Tile maps.", contributes: { skills: "./skills/" } }),
+const plugin = (id: string, version: string, prefix = "", api = "^2.0.0") => zip(Object.fromEntries(Object.entries({
+  ".ohmygame-plugin/plugin.json": JSON.stringify({ id, version, engines: { "ohmygame-api": api }, displayName: "Tiles", description: "Tile maps.", contributes: { skills: "./skills/" } }),
   "skills/tiles/SKILL.md": "---\nname: tiles\ndescription: Tile maps.\n---\n",
 }).map(([file, content]) => [`${prefix}${file}`, content])));
 
@@ -49,6 +49,7 @@ function world(repositories: { repo: FoundRepository; releases: FoundRelease[] }
     repositories: async () => repositories.map((item) => item.repo),
     releases: async (owner, repo) => repositories.find((item) => item.repo.owner === owner && item.repo.repo === repo)!.releases,
     commit: async (_owner, _repo, tag) => createHash("sha1").update(tag).digest("hex"),
+    releasedApi: async () => assert.fail("the builder doesn't look up the app's release"),
   };
   const download = async (url: string) => {
     downloads.push(url);
@@ -85,6 +86,31 @@ describe("githubApi", () => {
   it("fails rather than list only what a timed-out search found", async () => {
     const api = githubApi(async () => Response.json({ incomplete_results: true, items: [] }), "");
     await assert.rejects(api.repositories("ohmygame-plugin"), /timed out/);
+  });
+
+  it("reads the plugin API of the newest published app release", async () => {
+    const asked: string[] = [];
+    const source = (api: string) => ({ content: Buffer.from(`export const PLUGIN_UI_MAJORS = ["1"];\nexport const PLUGIN_HOST_API_VERSION = "${api}";\n`).toString("base64") });
+    let file: unknown = source("2.38.0");
+    let tags = [{ tag_name: "v0.0.0-beta.5.13", draft: false, published_at: "2026-12-03T11:45:29Z" }];
+    const api = githubApi(async (url) => {
+      asked.push(url);
+      return Response.json(url.includes("/contents/") ? file : [
+        { tag_name: "v0.0.0-beta.6", draft: true, published_at: null },
+        { tag_name: "game-sdk-v1.0.0", draft: false, published_at: "2026-12-04T00:00:00Z" },
+        { tag_name: "v0.0.0-beta.5.12", draft: false, published_at: "2026-12-01T10:23:27Z" },
+        ...tags,
+      ]);
+    }, "");
+    assert.deepEqual(await api.releasedApi("WhiteTowerAI", "ohmygame"), { tag: "v0.0.0-beta.5.13", api: "2.38.0" });
+    assert.equal(asked[1], "https://api.github.com/repos/WhiteTowerAI/ohmygame/contents/src/shared/plugin-manifest.ts?ref=v0.0.0-beta.5.13");
+    // Build metadata, and a typed constant.
+    tags = [{ tag_name: "v0.0.0-beta.6+build.1", draft: false, published_at: "2026-12-05T00:00:00Z" }];
+    file = { content: Buffer.from('export const PLUGIN_HOST_API_VERSION: string = "2.40.0";').toString("base64") };
+    assert.deepEqual(await api.releasedApi("WhiteTowerAI", "ohmygame"), { tag: "v0.0.0-beta.6+build.1", api: "2.40.0" });
+    // Not guessed when the release doesn't say.
+    file = { content: Buffer.from("export const OTHER = 1;").toString("base64") };
+    await assert.rejects(api.releasedApi("WhiteTowerAI", "ohmygame"), /doesn't declare PLUGIN_HOST_API_VERSION/);
   });
 });
 
@@ -214,6 +240,27 @@ describe("buildIndex", () => {
     assert.deepEqual(byTag["WhiteTowerAI/ohmygame-plugins maps-v1.0.0"].rejected, ["release maps-v1.0.0 has no .zip asset"]);
     // Nothing rejected can be installed.
     for (const item of index.versions) if (item.rejected) assert.equal(item.release, undefined);
+  });
+
+  it("holds back a version that needs a plugin API no released app has, until one does", async () => {
+    const dirs = await folders();
+    const { github, download } = world([{ repo: repo("acme", "tiles"), releases: [release("v1.0.0", ["a.zip"]), release("v1.1.0", ["b.zip"])] }], {
+      "https://github.com/assets/a.zip": plugin("acme/tiles", "1.0.0"),
+      "https://github.com/assets/b.zip": plugin("acme/tiles", "1.1.0", "", "^2.1.0"),
+    });
+    const cache: Record<string, CachedRelease> = {};
+    const run = async (released?: { tag: string; api: string }) =>
+      ((await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", ...dirs, cache, ...(released ? { released } : {}) })) as { index: any }).index;
+    const held = await run({ tag: "v1.0.0", api: "2.0.5" });
+    assert.deepEqual(held.versions.map((item: any) => [item.tag, item.plugin.api, item.rejected, Boolean(item.release)]), [
+      ["v1.0.0", "^2.0.0", undefined, true],
+      ["v1.1.0", "^2.1.0", ["waiting: needs plugin API ^2.1.0, and the newest OhMyGame, v1.0.0, has 2.0.5"], false],
+    ]);
+    // The plugin stays featured by the version that can be installed.
+    assert.deepEqual(held.featured, ["acme/tiles"]);
+    // A release that brings it lists it, and so does a run that doesn't know the release.
+    for (const listed of [await run({ tag: "v1.1.0", api: "2.1.0" }), await run()])
+      assert.deepEqual(listed.versions.map((item: any) => [item.tag, item.rejected, Boolean(item.release)]), [["v1.0.0", undefined, true], ["v1.1.0", undefined, true]]);
   });
 
   it("keeps no release for a blocked version, and leaves out one that didn't download, for now", async () => {

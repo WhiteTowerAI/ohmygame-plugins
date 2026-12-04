@@ -2,6 +2,7 @@
 //
 //   tsx src/build-index.ts [--app DIR] [--out DIR] [--cache FILE] [--images DIR]
 //                          [--archives DIR] [--topic T] [--mirror URL]
+//                          [--app-repository OWNER/REPO]
 //                          [--repository OWNER/REPO ...]
 //
 // The market's signing key comes from the environment:
@@ -24,11 +25,13 @@ interface Options {
   archives: string;
   topic: string;
   mirror: string;
+  /** Where the app is released: a version needing a plugin API its newest release lacks waits. */
+  appRepository: string;
   repositories: string[];
 }
 
 function options(argv: string[]): Options {
-  const result: Options = { app: "app", out: "out", images: "images", archives: "archives", topic: "ohmygame-plugin", mirror: "https://plugins.ohmygame.ai/plugins", repositories: [] };
+  const result: Options = { app: "app", out: "out", images: "images", archives: "archives", topic: "ohmygame-plugin", mirror: "https://plugins.ohmygame.ai/plugins", appRepository: "WhiteTowerAI/ohmygame", repositories: [] };
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
     const value = argv[i + 1];
@@ -40,10 +43,12 @@ function options(argv: string[]): Options {
     else if (flag === "--archives") result.archives = value;
     else if (flag === "--topic") result.topic = value;
     else if (flag === "--mirror") result.mirror = value.replace(/\/+$/, "");
+    else if (flag === "--app-repository") result.appRepository = value;
     else if (flag === "--repository") result.repositories.push(value);
     else throw new Error(`Unknown flag ${flag}`);
   }
   if (!result.mirror.startsWith("https://")) throw new Error("--mirror must be an https:// address");
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(result.appRepository)) throw new Error("--app-repository must be OWNER/REPO");
   return result;
 }
 
@@ -81,9 +86,14 @@ const keyId = process.env.PLUGIN_RELEASE_KEY_ID;
 if (!pem || !keyId) throw new Error("PLUGIN_RELEASE_KEY and PLUGIN_RELEASE_KEY_ID must be set to sign releases");
 const saved = opts.cache ? JSON.parse(await readFile(opts.cache, "utf8").catch(() => "{}")) : {};
 const cache = saved.releases ?? {};
+const github = githubApi((url, init) => fetchWithRetry(url, init));
+const [appOwner, appRepo] = opts.appRepository.split("/") as [string, string];
+const released = await github.releasedApi(appOwner, appRepo);
+console.log(`newest app release: ${released.tag}, plugin API ${released.api}`);
 await buildIndex({
   app: await loadAppChecks(opts.app),
-  github: githubApi((url, init) => fetchWithRetry(url, init)),
+  github,
+  released,
   download,
   key: signingKey(keyId, pem),
   mirror: opts.mirror,

@@ -159,7 +159,13 @@ Every 30 minutes, at :17 and :47 (GitHub may run a schedule late or skip it),
 7. keeps each plugin with the repository released first, then applies
    `blocked.json` and `categories.json`, so a block can't move a plugin to
    another repository;
-8. writes `assets/` and `index.<sha256>.json`, then `index.json` pointing at it.
+8. holds back a version that needs a newer plugin API than the newest
+   published OhMyGame release has (its `v*` tag's `PLUGIN_HOST_API_VERSION`):
+   step 4 checks with `dev`, which may carry an API no app has yet. Such a
+   version is rejected with `waiting: <why>` and without a release until a
+   release brings that API, then the next run lists it. Without that release's
+   API the run fails, so nothing an app can't install is listed;
+9. writes `assets/` and `index.<sha256>.json`, then `index.json` pointing at it.
 
 The workflow cache keeps each release's verdict, keyed by the release, its
 archive and the checks that judged it (the app commit and this indexer's
@@ -175,7 +181,7 @@ Index v2 (`schemaVersion: 2`) lists every release it read in `versions`:
 - `repository` (`owner/repo`), `tag`, `commit`, `version` and `publishedAt`;
 - for an installable one, `plugin`: its id, localized `displayName`,
   `description` and `longDescription`, `categories`, `keywords`, `appliesTo`,
-  `beta`, what it asks for (`grants`) and adds, and its `icon` and
+  `beta`, the plugin API it needs (`api`, its `engines["ohmygame-api"]`), what it asks for (`grants`) and adds, and its `icon` and
   `screenshots` (each with a localized `caption`) as paths beside the index:
   `assets/<sha256>.<ext>`. Images are named by their contents, so they never
   change and are cached for good;
