@@ -36,7 +36,20 @@ export interface GitHubApi {
   releases(owner: string, repo: string): Promise<FoundRelease[]>;
   /** The commit a tag points to. */
   commit(owner: string, repo: string, tag: string): Promise<string>;
+  /** The newest published release of the app in `owner/repo`, and the plugin API it carries. */
+  releasedApi(owner: string, repo: string): Promise<ReleasedApi>;
 }
+
+/** The plugin API the newest released app carries, which a version must not need more than to be listed. */
+export interface ReleasedApi {
+  tag: string;
+  api: string;
+}
+
+const APP_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+/** Where the app declares its plugin API (OhMyGame's `src/shared/plugin-manifest.ts`). */
+const HOST_API_FILE = "src/shared/plugin-manifest.ts";
+const HOST_API = /export const PLUGIN_HOST_API_VERSION = "((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"/;
 
 const VERSION = "(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";
 const ROOT_TAG = new RegExp(`^v(${VERSION})$`);
@@ -149,6 +162,20 @@ export function githubApi(fetch: Fetch, token = process.env.GITHUB_TOKEN): GitHu
       const data = await get(`${API}/repos/${owner}/${repo}/commits/${encodeURIComponent(tag)}`);
       if (typeof data.sha !== "string" || !/^[0-9a-f]{40}$/.test(data.sha)) throw new Error(`${owner}/${repo} ${tag} has no commit`);
       return data.sha;
+    },
+    async releasedApi(owner, repo) {
+      // Published releases only: a draft hasn't reached anyone, and the app's updater offers prereleases too.
+      const items: any[] = await get(`${API}/repos/${owner}/${repo}/releases?per_page=30`);
+      const newest = items
+        .filter((item) => item.draft !== true && typeof item.tag_name === "string" && APP_TAG.test(item.tag_name) && typeof item.published_at === "string")
+        .sort((a, b) => b.published_at.localeCompare(a.published_at))[0];
+      if (!newest) throw new Error(`${owner}/${repo} has no published release`);
+      const file = await get(`${API}/repos/${owner}/${repo}/contents/${HOST_API_FILE}?ref=${encodeURIComponent(newest.tag_name)}`);
+      const text = typeof file.content === "string" ? Buffer.from(file.content, "base64").toString("utf8") : "";
+      const api = HOST_API.exec(text)?.[1];
+      // Not guessed: without it, a version the released app can't install would be listed.
+      if (!api) throw new Error(`${owner}/${repo} ${newest.tag_name} doesn't declare PLUGIN_HOST_API_VERSION in ${HOST_API_FILE}`);
+      return { tag: newest.tag_name, api };
     },
   };
 }

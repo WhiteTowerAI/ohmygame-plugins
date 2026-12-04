@@ -29,7 +29,7 @@ import {
   type RepositoryFacts,
 } from "./catalog.ts";
 import { judgeArchive, type AppChecks, type IndexedVersion, type SaveImage, type Verdict } from "./checks.ts";
-import { GitHubError, parseTag, releaseArchive, type GitHubApi, type FoundRepository } from "./github.ts";
+import { GitHubError, parseTag, releaseArchive, type FoundRepository, type GitHubApi, type ReleasedApi } from "./github.ts";
 import { mirrorPath, signRelease, type SigningKey } from "./signing.ts";
 
 export interface BuildOptions {
@@ -46,6 +46,11 @@ export interface BuildOptions {
   images: string;
   archives: string;
   cache: Record<string, CachedRelease>;
+  /**
+   * The newest released app's plugin API: a version that needs more waits,
+   * rejected, until a release brings it. Without it nothing waits.
+   */
+  released?: ReleasedApi;
   /** Only these repositories (`owner/repo`), for a local run. */
   only?: string[];
   /** blocked.json, categories.json and featured.json; this repository's by default. */
@@ -215,7 +220,16 @@ export async function buildIndex(options: BuildOptions): Promise<{ index: unknow
   const lists = options.lists ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
   versions = applyBlocks(applyVersionClaims(applyClaims(versions, firstReleased)), parseBlocked(await readFile(path.join(lists, "blocked.json"), "utf8")));
   versions = applyCategories(versions, parseCategories(await readFile(path.join(lists, "categories.json"), "utf8"), app.categories));
-  // A blocked version keeps no release, so nothing can install it.
+  // The index job checks with the app's dev branch, which may carry a plugin API no released app has yet. A
+  // version that needs it waits for the release that brings it, so no app is offered what it can't install.
+  const released = options.released;
+  if (released)
+    versions = versions.map((version) => {
+      const api = version.plugin?.api;
+      if (version.rejected || !api || app.pluginApiIssue({ engines: { "ohmygame-api": api } }, released.api)?.fix !== "update-app") return version;
+      return { ...version, rejected: [`waiting: needs plugin API ${api}, and the newest OhMyGame, ${released.tag}, has ${released.api}`] };
+    });
+  // A blocked or waiting version keeps no release, so nothing can install it.
   versions = versions.map((version) => {
     if (!version.rejected || !version.release) return version;
     const { release: _release, github: _github, ...rest } = version;

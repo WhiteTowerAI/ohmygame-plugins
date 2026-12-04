@@ -51,6 +51,8 @@ describe("judgeArchive", () => {
       description: { en: "Tile maps.", "zh-CN": "Tile maps." },
       grants: [],
       adds: { skills: 1 },
+      // The plugin API it needs, so the index can hold it until an app release has it.
+      api: "^2.0.0",
     });
   });
 
@@ -97,7 +99,7 @@ describe("judgeArchive", () => {
       id: "acme/tiles", displayName: undefined, description: undefined, grants: undefined, adds: undefined,
       longDescription: { en: "Paint tile maps.", "zh-CN": "Paint tile maps." },
       // The app passes over a category it doesn't know.
-      categories: ["art"], appliesTo: ["web-game"], beta: true,
+      categories: ["art"], appliesTo: ["web-game"], beta: true, api: "^2.0.0",
       // Keywords, and what it adds by name, for search.
       keywords: [{ en: "tilemap", "zh-CN": "瓦片地图" }, { en: "Tiled", "zh-CN": "Tiled" }],
       names: [{ en: "Tile agent", "zh-CN": "Tile agent" }],

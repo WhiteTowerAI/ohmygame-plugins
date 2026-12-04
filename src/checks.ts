@@ -36,6 +36,8 @@ export interface Verdict {
     /** Project types it suits. */
     appliesTo?: string[];
     beta?: true;
+    /** The plugin API it needs, its manifest's `engines["ohmygame-api"]`. */
+    api?: string;
     /** Its icon and screenshots, by their path beside the index: `assets/<sha256>.<ext>`. */
     icon?: string;
     screenshots?: { path: string; caption?: Record<string, string> }[];
@@ -76,6 +78,7 @@ interface AppEntry {
     icon?: string;
     screenshots?: { path: string; caption?: string }[];
     contributes?: Record<string, unknown>;
+    engines?: Record<string, unknown>;
   };
   strings: unknown;
   skills: unknown[];
@@ -85,7 +88,8 @@ interface AppEntry {
 export interface AppChecks {
   indexPluginPackage(root: string): Promise<{ ok: true; entry: AppEntry } | { ok: false; issues: { path: string; message: string }[] }>;
   localizePluginString(entry: AppEntry, value: string, locale: string): string;
-  pluginApiIssue(manifest: AppEntry["manifest"]): string | undefined;
+  /** Why an app with plugin API `hostApi` (this checkout's by default) can't run it; `update-app` when it needs a newer one. */
+  pluginApiIssue(manifest: unknown, hostApi?: string): { message: string; fix?: string } | undefined;
   capabilityGrants(manifest: AppEntry["manifest"]): string[];
   /** Throws for an icon the app wouldn't show: not a PNG, WebP or static SVG of the type its name says. */
   validateIcon(bytes: Buffer, mediaType: string): Promise<unknown>;
@@ -249,7 +253,7 @@ export async function judgePackage(app: AppChecks, root: string, expected: Expec
     rejected.push(`the tag names ${expected.name}, plugin.json ${manifest.id}`);
   if (manifest.version !== expected.version) rejected.push(`plugin.json says version ${manifest.version}, the tag ${expected.version}`);
   const apiIssue = app.pluginApiIssue(manifest);
-  if (apiIssue) rejected.push(apiIssue);
+  if (apiIssue) rejected.push(apiIssue.message);
   if (rejected.length) return { rejected };
   const text = (value: string) => Object.fromEntries(LOCALES.map((locale) => [locale, app.localizePluginString(entry, value, locale)]));
   const displayName = text(manifest.displayName);
@@ -296,6 +300,7 @@ export async function judgePackage(app: AppChecks, root: string, expected: Expec
   const providers = (Array.isArray(manifest.contributes?.providers) ? manifest.contributes.providers : []) as { api?: unknown; media?: Record<string, unknown> }[];
   const providerKinds = PROVIDER_KINDS.filter((kind) => providers.some((provider) =>
     kind === "language" ? typeof provider?.api === "string" : Boolean(provider?.media?.[kind])));
+  const api = manifest.engines?.["ohmygame-api"];
   return {
     plugin: {
       id: manifest.id,
@@ -308,6 +313,7 @@ export async function judgePackage(app: AppChecks, root: string, expected: Expec
       ...(providerKinds.length ? { providerKinds } : {}),
       ...(manifest.appliesTo?.length ? { appliesTo: manifest.appliesTo } : {}),
       ...(manifest.beta ? { beta: true as const } : {}),
+      ...(typeof api === "string" ? { api } : {}),
       ...(icon ? { icon } : {}),
       ...(screenshots.length ? { screenshots } : {}),
       grants: app.capabilityGrants(manifest),
