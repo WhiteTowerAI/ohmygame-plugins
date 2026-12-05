@@ -1,0 +1,9 @@
+{
+  "plugin.name": "Meowa",
+  "plugin.description": "使用你的 Meowa 账号生成 64 像素角色和道具。",
+  "plugin.longDescription": "在图像节点输入描述，生成透明背景的像素角色或道具 PNG。生成消耗 Meowa 积分。等待期间如果关闭了应用，可重试已保存的任务以查询原结果。",
+  "config.apiKey.title": "Meowa API 密钥",
+  "config.apiKey.description": "请在 Meowa 账号中创建密钥。OhMyGame 只会将密钥发送给 api.meowa.ai。",
+  "model.character": "像素角色（64 像素）",
+  "model.prop": "像素道具（64 像素）"
+}
