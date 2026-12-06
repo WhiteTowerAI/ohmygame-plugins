@@ -1,14 +1,16 @@
 {
   "name": "@ohmygame/seedance",
-  "version": "0.1.0",
-  "description": "Seedream images and Seedance videos through Volcengine Ark and BytePlus ModelArk.",
+  "version": "0.2.0",
+  "description": "Seedream images, Seedance videos and Seed Audio speech through Volcengine Ark and BytePlus ModelArk.",
   "keywords": [
     "ohmygame-plugin",
     "model-provider",
     "seedream",
     "seedance",
     "image",
-    "video"
+    "video",
+    "audio",
+    "speech"
   ],
   "license": "Apache-2.0",
   "repository": {

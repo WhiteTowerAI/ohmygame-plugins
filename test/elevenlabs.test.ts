@@ -119,7 +119,7 @@ async function setup(t: TestContext, reply?: Reply) {
 it("installs Beta models and logo and preserves each generation endpoint's options", async (t) => {
   const s = await setup(t);
   const catalog = await s.audio.catalog();
-  assert.equal(catalog.models.length, 7);
+  assert.equal(catalog.models.length, 8);
   assert.equal(
     s.services.index.get("ohmygame/elevenlabs")!.manifest.beta,
     true,
@@ -133,6 +133,10 @@ it("installs Beta models and logo and preserves each generation endpoint's optio
     catalog.models.find((m: { id: string }) => m.id === "scribe_v2")!
       .capabilities.transcribes,
     true,
+  );
+  assert.deepEqual(
+    catalog.models.map((m: { id: string }) => m.id),
+    ["eleven_v4", "eleven_v4_turbo", "eleven_flash_v2_5", "eleven_text_to_sound_v3", "music_v2_5", "music_v2", "scribe_v3", "scribe_v2"],
   );
   const cases = [
     {
@@ -154,10 +158,10 @@ it("installs Beta models and logo and preserves each generation endpoint's optio
       fields: { duration_seconds: 0.5, loop: true },
     },
     {
-      id: "eleven_text_to_sound_v2",
-      options: { durationSeconds: 30 },
-      endpoint: "/sound-generation",
-      fields: { duration_seconds: 30 },
+      id: "eleven_v4_turbo",
+      options: { language: "en" },
+      endpoint: "/text-to-speech/voice_one",
+      fields: { text: "Hello 世界", language_code: "en" },
     },
     {
       id: "music_v2_5",
@@ -166,7 +170,7 @@ it("installs Beta models and logo and preserves each generation endpoint's optio
       fields: { music_length_ms: 3250, force_instrumental: true },
     },
     {
-      id: "music_v1",
+      id: "music_v2",
       options: { durationSeconds: 600 },
       endpoint: "/music",
       fields: { music_length_ms: 600000 },
@@ -329,18 +333,18 @@ it("transcribes a host-owned audio upload with normalized language and no paid r
     mediaType: "audio/mpeg",
     name: "中文.mp3",
     language: "zh-CN",
-    model: { provider, id: "scribe_v2" },
+    model: { provider, id: "scribe_v3" },
   });
   assert.deepEqual(result, {
     text: "你好世界",
     language: "zh",
-    model: { provider, id: "scribe_v2" },
+    model: { provider, id: "scribe_v3" },
   });
   const sent = s.requests[0]!;
   assert.equal(sent.url, "https://api.elevenlabs.io/v1/speech-to-text");
   assert.equal(sent.headers.get("xi-api-key"), "elevenlabs-test-key");
   assert.equal(sent.form!.get("language_code"), "zh");
-  assert.equal(sent.form!.get("model_id"), "scribe_v2");
+  assert.equal(sent.form!.get("model_id"), "scribe_v3");
   const file = sent.form!.get("file") as File;
   assert.ok(Buffer.from(await file.arrayBuffer()).equals(MP3));
   assert.equal(file.type, "audio/mpeg");
@@ -365,7 +369,10 @@ it("checks model limits and current plugin access before spending credits", asyn
     { ...input("eleven_v4"), prompt: "x".repeat(10001) },
     { ...input("music_v2_5"), prompt: "x".repeat(4101) },
     { ...input("eleven_text_to_sound_v3"), durationSeconds: 0.4 },
-    { ...input("music_v1"), durationSeconds: 601 },
+    { ...input("music_v2"), durationSeconds: 601 },
+    // Deprecated models 0.2.0 dropped, as nodes saved with them still name them.
+    input("music_v1"),
+    input("eleven_text_to_sound_v2"),
     { ...input(), speed: 21 },
     {
       ...input(),

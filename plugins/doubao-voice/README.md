@@ -1,6 +1,6 @@
 # Doubao Voice Beta
 
-Optional `@ohmygame/doubao-voice` for OhMyGame API **2.38 or newer**.
+Optional `@ohmygame/doubao-voice` for OhMyGame API **2.39 or newer**.
 Installing it does not migrate or disconnect built-in services or their tasks.
 
 Includes Speech Synthesis 2.0 (text-to-speech, preset/custom/cloned speakers,
@@ -10,6 +10,17 @@ speakers). TTS accepts up to 10,000 characters, MP3 or Ogg Opus; Seed Audio
 accepts up to 2,744 prompt characters and 120 seconds, MP3, WAV or Ogg Opus.
 Format-specific sample rates follow the existing native service. TTS is mono;
 Seed Audio does not expose channel selection or guaranteed seamless loops.
+
+Speech Synthesis 3.0 is its own provider, **Doubao Speech Synthesis 3.0
+(plugin)**, on the same key. It reads up to 10,000 characters in one of its 69
+voices, to MP3 or Ogg Opus, with speed, pitch, volume and delivery instructions,
+and detects the language itself. It takes only 3.0 voices: a 2.0 voice is
+refused before any request. Its default voice is 团子 (`multi_female_tuanzi_v3_uranus_bigtts`);
+choose another on the canvas. Cloned voices, SSML, pronunciation and
+dialect options aren't offered for 3.0 yet.
+
+Seed Audio 1.5 isn't here: it runs on Volcengine Ark, so it is in the
+Seedream & Seedance plugin and uses your Ark key.
 
 ## Setup
 
@@ -26,7 +37,8 @@ Seed Audio does not expose channel selection or guaranteed seamless loops.
    options remain on the node but are not sent to Seed Audio; the canvas warns
    about incompatible options, so they are available again when switching back.
 
-Only `openspeech.bytedance.com` receives the key. No webhook, callback server,
+Only `openspeech.bytedance.com` and, for 3.0, `voice.cn-beijing.volces.com`
+receive the key. No webhook, callback server,
 robot, screen-recording or computer-control permission is required. This plugin
 currently uses one key for both services. Native per-service keys and explicit
 disconnections are not merged or overwritten; migration must preserve them or
@@ -44,7 +56,8 @@ Audio is limited to 64 MiB and a five-minute response deadline. Request UUIDs ar
 generated only when sending and kept with the receipt; vendor log IDs, character
 usage and original billing duration are retained when provided. Billing duration
 is distinct from the actual decoded file duration. Streams without a terminal
-marker rely on clean HTTP completion, not a stronger vendor completion guarantee.
+marker rely on clean HTTP completion, not a stronger vendor completion guarantee;
+a 3.0 stream must end with its `final` event, or it fails without saving audio.
 Missing/corrupt receipt files never trigger automatic resubmission.
 
 ## Local acceptance
@@ -58,7 +71,10 @@ Missing/corrupt receipt files never trigger automatic resubmission.
    Unsupported combinations must fail before another generation is submitted.
 4. Generate short Seed Audio speech/effects/music, then use a reference speaker.
    Verify format/sample rate and confirm that the TTS default is not inherited.
-5. After a confirmed response, close/reopen and retry; confirm the vendor has no
+5. Pick Speech Synthesis 3.0, choose a few voices (Chinese, English, a dialect
+   one), and try speed, pitch, volume and a delivery instruction. A 2.0 voice ID
+   must be refused before any request.
+6. After a confirmed response, close/reopen and retry; confirm the vendor has no
    second generation. Separately interrupt an unconfirmed response: retry should
    report uncertainty. Keep existing native settings and unfinished tasks intact.
 
@@ -67,8 +83,11 @@ billing, audio quality or real account availability.
 
 ## 中文说明
 
-需要 OhMyGame API **2.38 或更新版本**。这是使用你自己账户的可选 Beta 插件。
-支持豆包语音合成 2.0 与 Seed Audio 1.0。安装不会迁移、覆盖或关闭现有内置服务。
+需要 OhMyGame API **2.39 或更新版本**。这是使用你自己账户的可选 Beta 插件。
+支持豆包语音合成 2.0、3.0 与 Seed Audio 1.0。安装不会迁移、覆盖或关闭现有内置服务。
+语音合成 3.0 是单独的服务商 **豆包语音合成 3.0（插件）**，用同一个密钥，只能用
+3.0 音色（共 69 个，默认团子），选了 2.0 音色会在请求前报错；暂不支持复刻音色、
+SSML、发音词典和方言选项。Seed Audio 1.5 在 Seedream 与 Seedance 插件里，使用方舟密钥。
 在火山引擎开通所需语音服务并创建密钥，启用插件后保存 API Key，再选择
 **豆包语音（插件）** 模型。不需要回调、机器人或电脑操作权限，生成消耗你的额度。
 

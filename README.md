@@ -10,10 +10,12 @@ every download against its signed record.
 Each folder in [`plugins/`](plugins) is plugin `ohmygame/<folder>`, a
 publisher only this organization can use:
 
-- [Preinstalled-plugin migration](docs/preinstalled-plugins.md): the 12 existing
-  game workflows and creative-tool plugins, packaged here with their original
-  IDs and runtime contents. App #823 supplies the migration loader; the app
-  cutover will pin the published versions before replacing bundled copies.
+- [Preinstalled plugins](docs/preinstalled-plugins.md): the app comes with 17
+  of the plugins here, pinned to their signed releases. Two more, `web-game-studio`
+  and `game-studio`, held only Skills: since app beta.5.13 they ship as
+  preinstalled Skills from
+  [ohmygame-skills](https://github.com/WhiteTowerAI/ohmygame-skills), and their
+  folders and releases are gone from here.
 - Model providers, one plugin each, so a person adds only those they use:
   [`siliconflow-cn`](plugins/siliconflow-cn), [`modelscope`](plugins/modelscope),
   [`command-code`](plugins/command-code) and [`fal`](plugins/fal) (images, video,
@@ -95,8 +97,8 @@ publish). Packages marked `private: true` are tested and packed but not
 released until their rollout dependencies are available. Versions published
 before stay on npm.
 
-To try one in OhMyGame before releasing it, add its folder under Plugins › Add
-plugin › This computer with Develop on.
+To try one in OhMyGame before releasing it, choose **Add › From GitHub or this
+computer** on the Plugins page, pick its folder, and turn on **Develop**.
 
 All current official plugins carry `beta: true` in their plugin manifest. This
 shows the app's Beta badge; it is independent of prerelease versions. Existing
@@ -107,7 +109,8 @@ Use has macOS acceptance; Windows/Linux remain unverified Beta targets.
 ## Publishing a plugin
 
 A plugin is a [plugin package](https://github.com/WhiteTowerAI/ohmygame/blob/dev/docs/plugins.md)
-released on GitHub:
+released on GitHub. [Publish a plugin](https://www.ohmygame.ai/docs/plugins/publish/)
+walks through it, including publishing from the app's Plugin Builder. The rules:
 
 - in a public repository with the topic `ohmygame-plugin` (forks aren't read);
 - owned by its publisher: plugin `<publisher>/<name>` comes from the GitHub
@@ -154,7 +157,13 @@ Every 30 minutes, at :17 and :47 (GitHub may run a schedule late or skip it),
 7. keeps each plugin with the repository released first, then applies
    `blocked.json` and `categories.json`, so a block can't move a plugin to
    another repository;
-8. writes `assets/` and `index.<sha256>.json`, then `index.json` pointing at it.
+8. holds back a version that needs a newer plugin API than the newest
+   published OhMyGame release has (its `v*` tag's `PLUGIN_HOST_API_VERSION`):
+   step 4 checks with `dev`, which may carry an API no app has yet. Such a
+   version is rejected with `waiting: <why>` and without a release until a
+   release brings that API, then the next run lists it. Without that release's
+   API the run fails, so nothing an app can't install is listed;
+9. writes `assets/` and `index.<sha256>.json`, then `index.json` pointing at it.
 
 The workflow cache keeps each release's verdict, keyed by the release, its
 archive and the checks that judged it (the app commit and this indexer's
@@ -170,7 +179,7 @@ Index v2 (`schemaVersion: 2`) lists every release it read in `versions`:
 - `repository` (`owner/repo`), `tag`, `commit`, `version` and `publishedAt`;
 - for an installable one, `plugin`: its id, localized `displayName`,
   `description` and `longDescription`, `categories`, `keywords`, `appliesTo`,
-  `beta`, what it asks for (`grants`) and adds, and its `icon` and
+  `beta`, the plugin API it needs (`api`, its `engines["ohmygame-api"]`), what it asks for (`grants`) and adds, and its `icon` and
   `screenshots` (each with a localized `caption`) as paths beside the index:
   `assets/<sha256>.<ext>`. Images are named by their contents, so they never
   change and are cached for good;

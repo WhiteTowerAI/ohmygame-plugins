@@ -235,21 +235,21 @@ button, input, select, textarea {
   gap: 8px;
 }
 
-/* 顶部栏 */
+/* 顶部栏：两行，左边是空间和特效，右边是筛选和视图 */
 .wb-header {
   padding: 8px 12px;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   flex: none;
 }
 
-.wb-title-group {
+.wb-row {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
 
 .space-bar {
@@ -318,12 +318,7 @@ button, input, select, textarea {
 .wb-tabs, .code-subtabs {
   display: flex;
   gap: 4px;
-  margin-top: 2px;
   flex-wrap: wrap;
-}
-
-.code-subtabs {
-  margin-top: 0;
 }
 
 /* 像素立体按钮体系 */
@@ -402,13 +397,6 @@ button, input, select, textarea {
 }
 
 .wb-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.quick-filter {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -976,6 +964,17 @@ button, input, select, textarea {
   border-bottom: 1px solid var(--border-mid);
 }
 
+/* 导出钉在检查栏底部，不用滚到最下面 */
+.export-section {
+  position: sticky;
+  bottom: -8px;
+  margin: 0 -10px -8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border-top: 2px solid var(--ink-line);
+  z-index: 3;
+}
+
 .export-row {
   display: flex;
   gap: 6px;
@@ -1091,7 +1090,8 @@ html {
   html, body { overflow: auto; height: auto; }
   .workbench { height: auto; min-height: 100vh; }
   .wb-body { grid-template-columns: minmax(0, 1fr); }
-  .stage-viewport { min-height: 300px; }
+  /* 舞台不超过半屏多一点，播放条和特效条不用滚动就能看到 */
+  .stage-viewport { flex: none; height: 55vh; min-height: 240px; }
   .wb-inspector { overflow: visible; }
 }
 
@@ -1507,9 +1507,28 @@ html {
   gap: 8px;
 }
 
-.agent-note {
+.agent-model {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-look {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
   font-size: 11px;
   color: var(--text-muted);
+  cursor: pointer;
+}
+
+.agent-look[hidden] {
+  display: none;
+}
+
+.agent-send {
+  flex: none;
 }
 
 .agent-send.stop {
@@ -1533,16 +1552,29 @@ html {
   color: var(--text-muted);
 }
 
+/* 放不下三栏时，助手暂时占用检查栏的位置；收起后检查栏回来 */
 @media (max-width: 1240px) {
   .wb-body.with-agent {
     grid-template-columns: minmax(0, 1fr) 340px;
   }
-  .agent-drawer {
-    grid-column: 1 / -1;
-    max-height: 360px;
+  .wb-body.with-agent .wb-inspector {
+    display: none;
   }
 }
 
+/* 单栏时，助手盖住整个面板，不排在长页面的最后 */
 @media (max-width: 960px) {
   .wb-body.with-agent { grid-template-columns: minmax(0, 1fr); }
+  .wb-body.with-agent .wb-inspector { display: flex; }
+  .agent-drawer {
+    position: fixed;
+    inset: 8px;
+    z-index: 20;
+    overflow-y: auto;
+  }
+  /* 助手盖住面板时，下面的页面不跟着滚动 */
+  html:has(.wb-body.with-agent),
+  html:has(.wb-body.with-agent) body {
+    overflow: hidden;
+  }
 }

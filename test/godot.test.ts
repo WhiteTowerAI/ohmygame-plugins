@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import childProcess, { type SpawnOptions } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { it } from "node:test";
+import { it, mock } from "node:test";
+// @ts-expect-error The plugin's native code is plain JavaScript.
+import { activate } from "../plugins/godot/native/index.mjs";
 import { crc32, deflateRawSync } from "node:zlib";
 // @ts-expect-error The plugin's native code is plain JavaScript.
 import { godotBuild, installWebTemplates, isSelfContained, templatesFolder, templatesProblem, templatesUrl } from "../plugins/godot/native/templates.mjs";
@@ -119,4 +123,104 @@ it("leaves nothing behind when a file is damaged, missing, or ranges aren't serv
     await assert.rejects(installWebTemplates("4.3.stable.mono.official", { fetch: serving(whole).fetch, folder: target }), /mono/);
     assert.deepEqual(await readdir(folder), []);
   } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
+function editorCommand(
+  start?: (options: unknown) => Promise<{ stop: () => Promise<void> }>,
+  onDispose: (cleanup: () => void) => void = () => assert.fail("The host owns managed sessions"),
+) {
+  type Command = (input: unknown, call: unknown) => Promise<unknown>;
+  const commands = new Map<string, Command>();
+  activate({
+    project: { folder: tmpdir() },
+    registerProjectType() {},
+    registerTool() {},
+    registerCommand: (name: string, handler: Command) => commands.set(name, handler),
+    onDispose,
+    nativeSessions: start && { start },
+  });
+  return (signal = new AbortController().signal) =>
+    commands.get("runInGodot")!({}, { configuration: { godotPath: process.execPath }, signal });
+}
+
+it("launches the managed editor and propagates a rejected second launch", async () => {
+  const stop = mock.fn(async () => {});
+  const start = mock.fn(async (_options: unknown) => ({ stop }));
+  const run = editorCommand(start);
+  assert.deepEqual(await run(), { started: true });
+  assert.deepEqual(start.mock.calls[0]?.arguments, [{
+    executable: process.execPath, args: ["--path", tmpdir(), "--editor"], label: "Godot",
+  }]);
+  const busy = new Error("already running");
+  start.mock.mockImplementation(async () => { throw busy; });
+  await assert.rejects(run(), (error) => error === busy);
+  assert.equal(stop.mock.callCount(), 0);
+});
+
+it("stops a managed session cancelled while it starts", async () => {
+  const controller = new AbortController();
+  const stop = mock.fn(async () => {});
+  const run = editorCommand(async () => {
+    controller.abort();
+    return { stop };
+  });
+  await assert.rejects(run(controller.signal), /Stopped/);
+  assert.equal(stop.mock.callCount(), 1);
+});
+
+it("registers cleanup for the child it spawns on older hosts", async () => {
+  const onDispose = mock.fn((_cleanup: () => void) => {});
+  const run = editorCommand(undefined, onDispose);
+  assert.deepEqual(await run(), { started: true });
+  assert.equal(onDispose.mock.callCount(), 1);
+  onDispose.mock.calls[0]!.arguments[0]();
+});
+
+it("runs bounded games with isolated environment and literal game arguments", async (t) => {
+  const folder = await mkdtemp(path.join(tmpdir(), "godot run "));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const executable = process.execPath;
+  const probe = [
+    "console.log(JSON.stringify({ args: process.argv.slice(1), flag: process.env.GODOT_TEST_PER_RUN }));",
+    'if (process.argv.includes("--wait")) setInterval(() => {}, 1000);',
+  ].join("\n");
+  // Use Node as the probe and exercise the real pipes, environment and cancellation on every OS.
+  const spawn = childProcess.spawn;
+  const standIn = t.mock.method(childProcess, "spawn", (file: string, args: string[], options: SpawnOptions) => {
+    assert.equal(file, executable);
+    assert.equal(options.windowsHide, args[0] === "--headless");
+    return spawn(file, ["-e", probe, "--", ...args], options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    standIn.mock.restore();
+    syncBuiltinESMExports();
+  });
+  type Run = (input: object, call: object) => Promise<{ exitCode: number; output: string; errors: string[] }>;
+  const tools = new Map<string, Run>();
+  activate({
+    project: { folder }, registerProjectType() {}, registerCommand() {},
+    registerTool: (name: string, handler: Run) => tools.set(name, handler),
+  });
+  const controller = new AbortController();
+  const call = { configuration: { godotPath: executable }, signal: controller.signal };
+  const headlessArgs = ["--headless", "--path", folder, "--quit-after", "60"];
+  const game = tools.get("run_game")!;
+  const args = ["--trace", "two words", "--path", "game input"];
+  const scene = "res://levels/test.tscn";
+  await assert.rejects(game({ env: { "bad=name": "x" } }, call), /Environment names/);
+  const [custom, defaults] = await Promise.all([
+    game({ headless: false, frames: 12, scene, args, env: { GODOT_TEST_PER_RUN: "custom" } }, call),
+    game({}, call),
+  ]);
+  assert.equal(custom.exitCode, 0);
+  assert.deepEqual(custom.errors, []);
+  const observed = JSON.parse(custom.output);
+  assert.deepEqual(observed.args, ["--path", folder, "--quit-after", "12", scene, "--", ...args]);
+  assert.equal(observed.flag, "custom");
+  const normal = JSON.parse(defaults.output);
+  assert.deepEqual(normal.args, headlessArgs);
+  assert.equal(normal.flag, process.env.GODOT_TEST_PER_RUN);
+  assert.deepEqual(JSON.parse((await tools.get("run_headless")!({}, call)).output), normal);
+  await assert.rejects(game({ args: ["--wait"] }, { ...call, progress: () => controller.abort() }), /Stopped/);
 });

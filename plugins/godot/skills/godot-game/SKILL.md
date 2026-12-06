@@ -13,6 +13,8 @@ Start with `godot_status`: it says which Godot executable the project uses, its 
 
 After script or scene edits, use `run_headless` on the affected `scene`; fix introduced errors and report unrelated ones. Increase `frames` only for a timing or lifecycle check.
 
+For a project-defined test, use `run_game` with `args` (read by `OS.get_cmdline_user_args()`) and per-run `env` values. It defaults to 60 headless frames. For a rendering trace that needs a native window, for example, pass `{"headless":false,"frames":600,"args":["--trace"]}` if the project implements that flag. Check the returned log and any artifacts the project writes.
+
 The Godot MCP server uses the same Godot and takes the project's absolute path. Use it to create scenes and nodes, load sprites, and run the game with `run_project`, `get_debug_output`, and `stop_project`; stop what you started. It cannot capture the viewport or send gameplay input, so name the visual checks the user still needs.
 
 Edit GDScript, scenes and text resources with file tools. Preserve `.uid` files and resource references (UID tools need Godot 4.4+). Never edit `.godot/`; Godot regenerates its import cache.

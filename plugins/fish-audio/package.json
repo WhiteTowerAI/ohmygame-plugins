@@ -1,6 +1,6 @@
 {
   "name": "@ohmygame/fish-audio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Fish Audio speech generation and voice selection for OhMyGame.",
   "keywords": [
     "ohmygame-plugin",

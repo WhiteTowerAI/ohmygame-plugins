@@ -3,7 +3,9 @@
 `icon.svg` is `tripo-color.svg` from `@lobehub/icons-static-svg` 1.94.0,
 from [LobeHub Icons](https://github.com/lobehub/lobe-icons), distributed under MIT.
 The inline root layout style was removed and dimensions set to 24 × 24 to meet
-OhMyGame's static SVG contract; paths, colors and gradients are unchanged.
+OhMyGame's static SVG contract; paths, colors and gradients are unchanged. A
+white backplate was added for contrast in both themes, and the uncolored path
+is drawn black on it.
 
 Copyright (c) 2023 LobeHub
 

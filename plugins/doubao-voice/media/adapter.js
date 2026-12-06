@@ -1,4 +1,6 @@
 const API = "https://openspeech.bytedance.com/api/v3/tts";
+const TTS3 = "doubao-seed-tts-3.0";
+const TTS3_API = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech";
 // Preset constraints from OhMyGame shared/doubao-voices.ts; custom/cloned IDs stay allowed.
 const PRESETS = {
   zh_female_vv_uranus_bigtts: { language: "zh-cn", dialects: true },
@@ -294,6 +296,8 @@ const LANGUAGES = {
     "hi",
     "es-es",
   ],
+  // 3.0 detects the language itself.
+  [TTS3]: [],
   "seed-audio-1.0": [
     "zh-cn",
     "en",
@@ -422,6 +426,29 @@ function speech(input) {
     },
   };
 }
+// Seed TTS 3.0 streams JSON lines named by event; the host decodes them.
+function speech3(input) {
+  // The host allows only the voices the manifest lists, so 2.0 voices never reach here.
+  const voice = input.voiceId;
+  if (!voice) throw new Error("Choose a Speech Synthesis 3.0 voice.");
+  const settings = {};
+  if (input.speed) settings.speed = 1 + input.speed / 100;
+  if (input.volume) settings.volume = 1 + input.volume / 100;
+  if (input.pitch) settings.pitch = input.pitch;
+  if (input.style?.trim()) settings.instructions = [input.style.trim()];
+  return {
+    url: `${TTS3_API}/${encodeURIComponent(voice)}/streaming`,
+    json: {
+      text: input.prompt.trim(),
+      model_id: TTS3,
+      output_format: {
+        format: input.format,
+        ...(input.sampleRate ? { sample_rate: input.sampleRate } : {}),
+      },
+      ...(Object.keys(settings).length ? { voice_settings: settings } : {}),
+    },
+  };
+}
 function scene(input) {
   if (
     input.durationSeconds !== undefined &&
@@ -455,6 +482,39 @@ export default {
   audio: {
     async start(input, host) {
       validate(input);
+      if (input.model === TTS3) {
+        const request = speech3(input);
+        const response = await host.submit("generate-audio", request.url, {
+          method: "POST",
+          auth: true,
+          json: request.json,
+          responseType: "file",
+          requestIdHeader: "X-Request-Id",
+          decode: {
+            format: "jsonl",
+            audioField: "audio",
+            messageField: ["error", "message"],
+            eventField: "event",
+            audioEvent: "audio",
+            errorEvent: "error",
+            finalEvent: "final",
+          },
+        });
+        if (!response.ok) {
+          const detail = await response.json().catch(() => null);
+          return {
+            error: `Doubao HTTP ${response.status}: ${String(detail?.error?.message ?? detail?.message ?? "Request failed").slice(0, 700)}`,
+          };
+        }
+        return {
+          outputs: [
+            {
+              ...(await response.file()),
+              requestId: response.headers["x-tt-logid"] || response.requestId,
+            },
+          ],
+        };
+      }
       const tts = input.model === "seed-tts-2.0";
       const body = tts ? speech(input) : scene(input);
       const response = await host.submit(

@@ -2,13 +2,10 @@
 
 Make TapTap Maker games (UrhoX/Lua) with the official Maker CLI: create or connect a Maker project, preview it in Maker Runtime, and submit builds. Needs a Maker account and Python 3.8 or later.
 
-Official OhMyGame plugin `ohmygame/taptap-maker`. It preserves the bundled plugin's
-ID, version and configuration during the move to npm.
-
-This package is prepared for the app's preinstalled-plugin migration. See the
-[migration checklist](../../docs/preinstalled-plugins.md). App builds before
-the npm cutover already bundle this ID; do not add a second copy there.
+Official OhMyGame plugin `ohmygame/taptap-maker`. OhMyGame comes with it, pinned to a
+signed release from this repository; later versions arrive through the plugin
+market. See [preinstalled plugins](https://github.com/WhiteTowerAI/ohmygame-plugins/blob/main/docs/preinstalled-plugins.md).
 
 The package includes its Skills, icons, localizations and any declared native
-modules, panels or project templates. OhMyGame checks and loads the manifest;
-there are no npm installation scripts.
+modules, panels or project templates. OhMyGame checks the manifest before it
+loads anything, and runs no installation scripts.

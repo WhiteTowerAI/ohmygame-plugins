@@ -1,7 +1,7 @@
 // The Pixel Effects panel: pixelfx's gallery in OhMyGame. It browses the
 // built-in effects, plays one on the stage with the inspector's settings,
-// shows it as a sprite sheet or as code, and exports it to the Library or
-// the project. The project's own effects live in its `pixelfx/` folder, where
+// shows it as a sprite sheet or as code, and exports it to the project's
+// assets or files. The project's own effects live in its `pixelfx/` folder, where
 // the panel copies, writes, checks and plays them, and the agent's tools do
 // the same through it. An effect's sound is a script in the project that the
 // panel renders to WAV files, or a sound a model made; the panel's assistant
@@ -87,7 +87,7 @@ document.title = t.title;
 
 const THEMES = ["amber", "aseprite", "cyber", "crt", "app"];
 const EXPORT_DIR = "pixelfx/exports";
-const LIBRARY_FORMATS = new Set(["sheet-png", "contact"]);
+const ASSET_FORMATS = new Set(["sheet-png", "contact"]);
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -103,6 +103,15 @@ function toast(message, tone = "default") {
 }
 
 const errorText = (error) => (error instanceof Error ? error.message : String(error));
+/** A panel's page can't submit forms, so a dialog confirms on its button's click and on Enter in a field. */
+function confirmWith(form, button, confirm) {
+  button.addEventListener("click", confirm);
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.target.tagName !== "INPUT" || event.target.type === "checkbox") return;
+    event.preventDefault();
+    confirm();
+  });
+}
 
 // ---------------------------------------------------------------------------
 // The built-in effects and their names in the panel's language.
@@ -224,7 +233,7 @@ function buildPage() {
     return tab;
   });
   const header = el("header", { className: "wb-header px-panel" }, [
-    el("div", { className: "wb-title-group" }, [
+    el("div", { className: "wb-row" }, [
       el("div", { className: "space-bar" }, [
         el("div", { className: "brand-tag" }, [pixelIcon(), el("span", { textContent: "PIXELFX" })]),
         el(
@@ -237,6 +246,18 @@ function buildPage() {
           }),
         ),
       ]),
+      el("div", { className: "wb-actions" }, [
+        el(
+          "select",
+          { id: "sel-ui-theme", className: "ctrl-select theme-select", ariaLabel: t.theme, title: t.theme },
+          THEMES.map((key) => option(key, t.themes[key])),
+        ),
+        el("select", { id: "sel-category", className: "ctrl-select", ariaLabel: t.category }),
+        el("input", { id: "inp-search", className: "ctrl-input search-input", type: "search", placeholder: t.search, autocomplete: "off", ariaLabel: t.search }),
+        el("button", { type: "button", className: "agent-toggle-btn", id: "btn-toggle-agent", ariaPressed: "false" }, [agentIcon(), el("span", { textContent: t.agent.open })]),
+      ]),
+    ]),
+    el("div", { className: "wb-row" }, [
       el("div", { className: "wb-title-line" }, [
         el("h1", { id: "fx-name" }),
         el("span", { className: "px-badge cat-badge", id: "fx-cat-badge" }),
@@ -249,18 +270,6 @@ function buildPage() {
         ]),
       ]),
       el("nav", { className: "wb-tabs", role: "tablist", ariaLabel: t.title }, viewTabs),
-    ]),
-    el("div", { className: "wb-actions" }, [
-      el("button", { type: "button", className: "agent-toggle-btn", id: "btn-toggle-agent", ariaPressed: "false" }, [agentIcon(), el("span", { textContent: t.agent.open })]),
-      el("div", { className: "quick-filter" }, [
-        el(
-          "select",
-          { id: "sel-ui-theme", className: "ctrl-select theme-select", ariaLabel: t.theme, title: t.theme },
-          THEMES.map((key) => option(key, t.themes[key])),
-        ),
-        el("select", { id: "sel-category", className: "ctrl-select", ariaLabel: t.category }),
-        el("input", { id: "inp-search", className: "ctrl-input search-input", type: "search", placeholder: t.search, autocomplete: "off", ariaLabel: t.search }),
-      ]),
     ]),
   ]);
 
@@ -296,7 +305,7 @@ function buildPage() {
         el("select", { id: "sel-sheet-zoom", className: "ctrl-select" }, [option("fit", t.zoomFit), ...[1, 2, 3, 4].map((z) => option(z, `${z}x`))]),
         dotButton("tog-sheet-grid", t.grid, true),
         dotButton("tog-sheet-actor", t.withActor, false),
-        el("button", { type: "button", className: "ctrl-btn", id: "btn-sheet-library", textContent: t.addToLibrary }),
+        el("button", { type: "button", className: "ctrl-btn", id: "btn-sheet-assets", textContent: t.addToAssets }),
         el("button", { type: "button", className: "ctrl-btn", id: "btn-sheet-project", textContent: t.saveToProject }),
       ]),
     ]),
@@ -401,7 +410,7 @@ function buildPage() {
         el("div", { className: "form-row compact-row" }, [
           el("button", { type: "button", className: "ctrl-btn", id: "btn-sfx-play", textContent: t.soundPlay }),
           dotButton("tog-sfx-sync", t.soundSync, false),
-          el("button", { type: "button", className: "ctrl-btn ml-auto", id: "btn-sfx-library", textContent: t.addToLibrary }),
+          el("button", { type: "button", className: "ctrl-btn ml-auto", id: "btn-sfx-assets", textContent: t.addToAssets }),
         ]),
         el("div", { className: "form-row compact-row" }, [
           el("button", { type: "button", className: "ctrl-btn row-fill sfx-ai-btn", id: "btn-sfx-ask", textContent: `✦ ${t.soundAsk}` }),
@@ -410,7 +419,11 @@ function buildPage() {
       ]),
     ]),
     el("div", { className: "insp-divider" }),
-    el("div", { className: "insp-section" }, [
+    el("details", { className: "extra-accordion", id: "extra-accordion" }, [
+      el("summary", {}, [el("span", { textContent: t.extraOptions }), el("i", { className: "status-dot", id: "extra-indicator" })]),
+      el("div", { className: "extra-body", id: "extra-body" }),
+    ]),
+    el("div", { className: "insp-section export-section" }, [
       el("div", { className: "sec-title-bar" }, [el("h2", { className: "insp-heading", textContent: t.export })]),
       el("div", { className: "export-row" }, [
         el(
@@ -421,10 +434,6 @@ function buildPage() {
         el("button", { type: "button", className: "primary-btn", id: "btn-export" }),
       ]),
       el("p", { className: "export-hint", id: "export-hint" }),
-    ]),
-    el("details", { className: "extra-accordion", id: "extra-accordion" }, [
-      el("summary", {}, [el("span", { textContent: t.extraOptions }), el("i", { className: "status-dot", id: "extra-indicator" })]),
-      el("div", { className: "extra-body", id: "extra-body" }),
     ]),
   ]);
 
@@ -973,15 +982,15 @@ function step(delta) {
 }
 
 // ---------------------------------------------------------------------------
-// Export: images the Library takes go there; the rest are project files.
+// Export: images go to the project's assets; the rest are project files.
 
 function updateExportButton() {
   const format = $("#sel-export-fmt").value;
   const button = $("#btn-export");
   button.disabled = state.exporting;
-  button.textContent = state.exporting ? t.working : LIBRARY_FORMATS.has(format) ? t.addToLibrary : t.saveToProject;
+  button.textContent = state.exporting ? t.working : ASSET_FORMATS.has(format) ? t.addToAssets : t.saveToProject;
   $("#export-hint").textContent = t.exportHints[format](`${EXPORT_DIR}/`, !!shownSound());
-  for (const id of ["#btn-sheet-library", "#btn-sheet-project"]) $(id).disabled = state.exporting;
+  for (const id of ["#btn-sheet-assets", "#btn-sheet-project"]) $(id).disabled = state.exporting;
 }
 
 /** The variant of the shown effect's sound that is chosen, with the effect's id, or undefined. */
@@ -990,11 +999,11 @@ function shownSound() {
   return variant && { id: state.sound.id, variant };
 }
 
-async function addToLibrary(blob, name) {
+async function addToAssets(blob, name) {
   try {
-    await host.library.add(blob, { name, prompt: `pixelfx ${state.fx.id}` });
+    await host.assets.add(blob, { name, prompt: `pixelfx ${state.fx.id}` });
   } catch (error) {
-    if (!state.visible) throw uiError(TEXT.en.libraryHidden, t.libraryHidden);
+    if (!state.visible) throw uiError(TEXT.en.assetsHidden, t.assetsHidden);
     throw error;
   }
 }
@@ -1026,7 +1035,7 @@ async function exportFrames(fx, cfg, name, write) {
 
 /**
  * Exports the effect shown with the inspector's settings. Returns the
- * project files saved and what went to the Library; on failure, throws with
+ * project files saved and what went to the project's assets; on failure, throws with
  * `saved` on the error.
  */
 async function runExport(format) {
@@ -1048,17 +1057,17 @@ async function runExport(format) {
   // Lets the button show it is working before the frames are drawn.
   await new Promise((resolve) => setTimeout(resolve, 20));
   const saved = [];
-  const library = [];
+  const assets = [];
   const write = async (path, contents) => saved.push(await host.files.write(path, contents));
-  const toLibrary = async (blob, file) => {
-    await addToLibrary(blob, file);
-    library.push(file);
+  const toAssets = async (blob, file) => {
+    await addToAssets(blob, file);
+    assets.push(file);
   };
   try {
     if (format === "sheet-both" || format === "sheet-png") {
       const sheet = buildSpriteSheet(fx, cfg, { exportActor: state.sheetActor });
       const png = await canvasToPngBlob(sheet.canvas);
-      if (format === "sheet-png") await toLibrary(png, `${name}.png`);
+      if (format === "sheet-png") await toAssets(png, `${name}.png`);
       else {
         // The chosen sound goes beside the sheet, which names it; a sound whose file is gone is left out, and the sheet still saved.
         let audio;
@@ -1079,13 +1088,13 @@ async function runExport(format) {
         await write(`${EXPORT_DIR}/${name}.json`, `${JSON.stringify(sheet.json, null, 2)}\n`);
       }
     } else if (format === "contact") {
-      await toLibrary(await canvasToPngBlob(buildContactSheetCanvas(fx, cfg)), `${name}-contact.png`);
+      await toAssets(await canvasToPngBlob(buildContactSheetCanvas(fx, cfg)), `${name}-contact.png`);
     } else if (format === "gif") {
       await write(`${EXPORT_DIR}/${name}.gif`, buildGifBlob(fx, cfg));
     } else if (format === "frames") {
       await exportFrames(fx, cfg, name, write);
     } else throw new Error(`Unknown format ${format}`);
-    return { fx, cfg, saved, library, warnings };
+    return { fx, cfg, saved, assets, warnings };
   } catch (error) {
     throw Object.assign(error instanceof Error ? error : new Error(String(error)), { saved });
   } finally {
@@ -1098,7 +1107,7 @@ async function exportAs(format) {
   if (state.exporting || !state.fx) return;
   try {
     const { saved, warnings } = await runExport(format);
-    // The app announces what reaches the Library itself.
+    // The app announces what reaches the project's assets itself.
     if (saved.length) toast(t.savedFiles(saved), "success");
     for (const warning of warnings) toast(localText(warning));
   } catch (error) {
@@ -1487,15 +1496,15 @@ function ask({ title, confirm, fields, validate }) {
     });
     const error = el("p", { className: "dialog-error", role: "alert" });
     const cancel = el("button", { type: "button", className: "ctrl-btn", textContent: t.cancel });
+    const ok = el("button", { type: "button", className: "primary-btn", textContent: confirm });
     const form = el("form", { className: "dialog-form" }, [
       el("h2", { className: "insp-heading", textContent: title }),
       ...rows,
       ...extra,
       error,
-      el("div", { className: "dialog-actions" }, [cancel, el("button", { type: "submit", className: "primary-btn", textContent: confirm })]),
+      el("div", { className: "dialog-actions" }, [cancel, ok]),
     ]);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
+    confirmWith(form, ok, () => {
       const values = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.type === "checkbox" ? input.checked : input.value.trim()]));
       const problem = validate?.(values);
       if (problem) {
@@ -1813,7 +1822,7 @@ function drawSound() {
   $("#sfx-desc").title = variant?.source === "model" ? (variant.prompt ?? "") : "";
   $("#sfx-meta").textContent = variant ? t.soundSummary(variants.length, variant.duration, variant.rmsDb ?? "–") : "";
   $("#btn-sfx-play").disabled = !variant;
-  $("#btn-sfx-library").disabled = !variant;
+  $("#btn-sfx-assets").disabled = !variant;
   $("#btn-sfx-model").disabled = making > 0 || !fx || !!fx.error || !!error;
   $("#btn-sfx-model").textContent = making > 0 ? t.making : t.soundModel;
   $("#btn-sfx-ask").disabled = !fx || !!fx.error;
@@ -2066,10 +2075,10 @@ async function makeModelSound(fx, { prompt, seconds, model }, signal) {
     const path = `${sfxDir(fx.id)}/${name}`;
     await host.files.write(path, file.data);
     const label = t.soundModelLabel(Number(key.slice(6)));
-    const entry = { id: key, label, desc: "", file: name, ...figures, cues: [], ...(madeFor ? { madeFor } : {}), ...(used ? { model: { ...used, ...(model?.name ? { name: model.name } : {}) } } : {}), prompt: prompt.slice(0, 2000), ...(file.assetId ? { assetId: file.assetId } : {}) };
+    const entry = { id: key, label, desc: "", file: name, ...figures, cues: [], ...(madeFor ? { madeFor } : {}), ...(used ? { model: { ...used, ...(model?.name ? { name: model.name } : {}) } } : {}), prompt: prompt.slice(0, 2000) };
     const doc = withModelVariant(prev, fx.id, entry);
     await host.files.write(manifestPath(fx.id), manifestText(doc));
-    return { key, label, path, doc, ...(file.assetId ? { assetId: file.assetId } : {}) };
+    return { key, label, path, doc };
   });
 }
 
@@ -2104,16 +2113,16 @@ function askModelSound(list) {
     syncLength();
     select.addEventListener("change", syncLength);
     const cancel = el("button", { type: "button", className: "ctrl-btn", textContent: t.cancel });
+    const ok = el("button", { type: "button", className: "primary-btn", textContent: t.make });
     const form = el("form", { className: "dialog-form" }, [
       el("h2", { className: "insp-heading", textContent: t.makeSound }),
       el("label", { className: "dialog-row", htmlFor: text.id }, [el("span", { textContent: t.makeSoundPrompt }), text]),
       el("label", { className: "dialog-row", htmlFor: select.id }, [el("span", { textContent: t.makeSoundModel }), select]),
       el("label", { className: "dialog-row", htmlFor: length.id }, [el("span", { textContent: t.makeSoundLength }), length]),
       el("p", { className: "dialog-note", textContent: t.makeSoundCost }),
-      el("div", { className: "dialog-actions" }, [cancel, el("button", { type: "submit", className: "primary-btn", textContent: t.make })]),
+      el("div", { className: "dialog-actions" }, [cancel, ok]),
     ]);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
+    confirmWith(form, ok, () => {
       const words = text.value.trim();
       if (!words) return text.focus();
       const model = models[Number(select.value)];
@@ -2162,14 +2171,14 @@ async function makeSoundFromPanel() {
   }
 }
 
-async function soundToLibrary() {
+async function soundToAssets() {
   const id = state.sound.id;
   const variant = activeVariant();
   if (!variant || id !== state.fx?.id) return;
   try {
     const blob = await host.files.read(variantPath(id, variant));
     const ext = variant.file.split(".").pop();
-    await addToLibrary(new Blob([blob], { type: audioType(variant.file) }), `${id.split("/")[1]}-${variant.id}.${ext}`);
+    await addToAssets(new Blob([blob], { type: audioType(variant.file) }), `${id.split("/")[1]}-${variant.id}.${ext}`);
   } catch (error) {
     toast(notFound(error) ? t.soundMissing : t.failed(localText(error)), "danger");
   }
@@ -2198,7 +2207,7 @@ $("#tog-sfx-sync").addEventListener("click", () => {
   syncedSound();
 });
 $("#btn-sfx-render").addEventListener("click", () => void renderShown());
-$("#btn-sfx-library").addEventListener("click", () => void soundToLibrary());
+$("#btn-sfx-assets").addEventListener("click", () => void soundToAssets());
 $("#btn-sfx-model").addEventListener("click", () => void makeSoundFromPanel());
 $("#btn-sfx-ask").addEventListener("click", () => {
   setDrawer(true);
@@ -2264,6 +2273,28 @@ function setDrawer(open) {
   void host.request("storage.set", { key: "agent", value: open }).catch(() => {});
 }
 
+/** The model's image limit: a picture bigger than this isn't sent. */
+const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+/** Models read pictures at about this many pixels on the long side, so a bigger one only costs more to send. */
+const PICTURE_SIDE = 1568;
+
+/** A contact sheet of the effect shown, with its preview settings, for a model that reads images; undefined when there's none to send. */
+async function effectPicture() {
+  const fx = state.fx;
+  if (!fx || fx.error || !exportBudget(fx, state.cfg, { contact: true }).ok) return undefined;
+  let sheet = buildContactSheetCanvas(fx, exportConfig());
+  const scale = PICTURE_SIDE / Math.max(sheet.width, sheet.height);
+  if (scale < 1) {
+    const small = el("canvas", { width: Math.round(sheet.width * scale), height: Math.round(sheet.height * scale) });
+    const ctx = small.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sheet, 0, 0, small.width, small.height);
+    sheet = small;
+  }
+  const picture = await canvasToPngBlob(sheet);
+  return picture.size <= MAX_PICTURE_BYTES ? picture : undefined;
+}
+
 drawer = createDrawer({
   host,
   t,
@@ -2271,6 +2302,7 @@ drawer = createDrawer({
   root: $("#agent-drawer"),
   context: contextText,
   target: () => (state.fx ? (state.fx.path ?? state.fx.id) : ""),
+  snapshot: effectPicture,
 });
 drawer.closeButton.addEventListener("click", () => setDrawer(false));
 $("#btn-toggle-agent").addEventListener("click", () => setDrawer(!state.agentOpen));
@@ -2380,8 +2412,8 @@ function handleTools() {
       if (state.fx?.key !== fx.key) openEffect(fx);
     }
     await soundReady;
-    const { fx, cfg, saved, library, warnings } = await runExport(format);
-    return { effect: fx.id, source: fx.source, format, saved, library, settings: settingsOf(cfg, fx), ...(warnings.length ? { warnings: warnings.map((warning) => warning.message) } : {}) };
+    const { fx, cfg, saved, assets, warnings } = await runExport(format);
+    return { effect: fx.id, source: fx.source, format, saved, assets, settings: settingsOf(cfg, fx), ...(warnings.length ? { warnings: warnings.map((warning) => warning.message) } : {}) };
   });
   host.tools.handle("read_sfx", async ({ effect }) => {
     await projectSettled();
@@ -2433,7 +2465,7 @@ function handleTools() {
     try {
       const made = await makeModelSound(fx, { prompt: words, seconds: modelDuration(durationSeconds ?? shown.seconds, model), model }, signal);
       await loadSound(fx, made.key);
-      return { effect: fx.id, variant: made.key, path: made.path, prompt: words, ...(made.assetId ? { assetId: made.assetId } : {}) };
+      return { effect: fx.id, variant: made.key, path: made.path, prompt: words };
     } finally {
       state.sound.making--;
       drawSound();
@@ -2590,7 +2622,7 @@ $("#tog-sheet-actor").addEventListener("click", () => {
   $("#tog-sheet-actor").setAttribute("aria-pressed", String(state.sheetActor));
   refreshSheet();
 });
-$("#btn-sheet-library").addEventListener("click", () => void exportAs("sheet-png"));
+$("#btn-sheet-assets").addEventListener("click", () => void exportAs("sheet-png"));
 $("#btn-sheet-project").addEventListener("click", () => void exportAs("sheet-both"));
 
 $("#sel-export-fmt").addEventListener("change", updateExportButton);

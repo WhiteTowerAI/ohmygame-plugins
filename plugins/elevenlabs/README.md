@@ -4,15 +4,18 @@ Optional `@ohmygame/elevenlabs` plugin for OhMyGame API **2.21 or newer**.
 Use your own ElevenLabs API key. Installing this plugin does not move or disable
 existing built-in settings, models or unfinished tasks.
 
-Includes Eleven v4 and Flash v2.5 speech, Sound Effects v3/v2, Music v2.5/v1,
-and Scribe v2 transcription. Speech uses your account's voices, with search,
-pagination and supported public previews. Choose a voice explicitly. Flash
-supports 0.7×–1.2× speech speed; v4 uses its original speed, following the
-model-specific documentation. Speech limits are 10,000/40,000 characters.
+Includes Eleven v4, v4 Turbo and Flash v2.5 speech, Sound Effects v3, Music
+v2.5/v2, and Scribe v3/v2 transcription. Speech uses your account's voices, with
+search, pagination and supported public previews. Choose a voice explicitly.
+Flash supports 0.7×–1.2× speech speed; v4 and v4 Turbo use their original
+speed, following the model-specific documentation. Speech limits are
+10,000 characters for v4 and v4 Turbo and 40,000 for Flash.
 Sound effects support 0.5–30 seconds and looping; music supports 3–600 seconds,
 up to 4,100 prompt characters and instrumental output. Generated audio is MP3
-at 44.1 kHz/128 kbps, matching the existing app output. Sound Effects v2 remains
-for existing choices; the vendor currently schedules its removal for March 2027.
+at 44.1 kHz/128 kbps, matching the existing app output. 0.2.0 drops the
+deprecated Sound Effects v2 (removed March 1, 2027) and Music v1 (removed
+January 31, 2027); nodes saved with them show the model as unavailable until
+another is chosen.
 
 ## Setup
 
@@ -71,7 +74,7 @@ repository's simulated API tests.
 语音转文字权限；音乐 API 需要付费套餐。不需要额外回调或机器人配置。
 
 支持账户音色搜索、翻页和公开试听；语音需要明确选择音色。Flash 可调语速，
-v4 使用原速。音效支持循环，音乐支持纯音乐。输出为 44.1 kHz/128 kbps MP3。
+v4 与 v4 Turbo 使用原速。音效支持循环，音乐支持纯音乐。输出为 44.1 kHz/128 kbps MP3。
 画布转录使用第一个可用转录服务，测试时可暂时关闭其他转录服务。
 
 完整音频和付费回执保存后，重启重试会读取原结果。响应未确认时不会自动重新

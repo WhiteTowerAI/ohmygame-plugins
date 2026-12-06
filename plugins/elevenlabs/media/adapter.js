@@ -1,7 +1,9 @@
 const API = "https://api.elevenlabs.io";
-const SPEECH = new Set(["eleven_v4", "eleven_flash_v2_5"]);
-const SOUND = new Set(["eleven_text_to_sound_v3", "eleven_text_to_sound_v2"]);
-const MUSIC = new Set(["music_v2_5", "music_v1"]);
+const SPEECH = new Set(["eleven_v4", "eleven_v4_turbo", "eleven_flash_v2_5"]);
+// Sound Effects v2 and Music v1 are deprecated (removed March 2027 and January 2027); saved nodes show them unavailable.
+const SOUND = new Set(["eleven_text_to_sound_v3"]);
+const MUSIC = new Set(["music_v2_5", "music_v2"]);
+const TRANSCRIBE = new Set(["scribe_v3", "scribe_v2"]);
 const OUTPUT = "mp3_44100_128";
 
 function languageCode(value) {
@@ -42,7 +44,7 @@ export default {
         body.text = text;
         const language = languageCode(input.language);
         if (language) body.language_code = language;
-        // Model-specific documentation excludes speed control for v4.
+        // Model-specific documentation excludes speed control for the v4 models.
         if (input.model === "eleven_flash_v2_5" && input.speed !== undefined)
           body.voice_settings = {
             speed: Math.round((1 + input.speed / 100) * 100) / 100,
@@ -133,7 +135,7 @@ export default {
     },
 
     async transcribe(input, host) {
-      if (input.model !== "scribe_v2")
+      if (!TRANSCRIBE.has(input.model))
         return {
           error: "The selected ElevenLabs transcription model is unavailable.",
         };
