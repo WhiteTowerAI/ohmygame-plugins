@@ -1,15 +1,16 @@
 name: Publish official plugins
 
-# Releases each official plugin in official/ (the current app's) whose version
-# has no GitHub release yet: tag `<folder>-v<version>` on this commit, with the
-# plugin packed as `<folder>-<version>.tar.gz` (src/v3/pack.ts), judged as
+# Releases each official plugin whose version has no GitHub release yet. They
+# live in the app repository (WhiteTowerAI/ohmygame at OHMYGAME_V3_REF, checked
+# out as app-v3/): its plugins/market.json names them, beside the plugins it
+# ships. Each is tagged `<folder>-v<version>` on this repository's commit, with
+# the plugin packed as `<folder>-<version>.tar.gz` (src/v3/pack.ts), judged as
 # index v3 will judge it. Index v3 lists, mirrors and signs it on its next run
 # as `ohmygame/<folder>`. Versions start at 2.0.0, above every old-app tag.
 
 on:
-  push:
-    branches: [main]
-    paths: ["official/**"]
+  schedule:
+    - cron: "25 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -40,8 +41,10 @@ jobs:
           set -euo pipefail
           # One that fails doesn't hold back the others.
           failed=()
-          for dir in official/*/; do
-            folder=$(basename "$dir")
+          app=$(git -C app-v3 rev-parse HEAD)
+          [ -f app-v3/plugins/market.json ] || { echo "The app names no official plugins"; exit 0; }
+          for folder in $(node -p "require('./app-v3/plugins/market.json').join(' ')"); do
+            dir="app-v3/plugins/${folder}/"
             version=$(node -p "require('./${dir}omg-plugin.json').version")
             tag="${folder}-v${version}"
             if gh release view "$tag" >/dev/null 2>&1; then
@@ -51,7 +54,7 @@ jobs:
             archive="$RUNNER_TEMP/${folder}-${version}.tar.gz"
             if ! (npx tsx src/v3/pack.ts "$dir" "$archive" --app app-v3 \
               && gh release create "$tag" "$archive" --target "$GITHUB_SHA" --latest=false \
-                --title "ohmygame/${folder} ${version}" --notes "ohmygame/${folder} ${version}"); then
+                --title "ohmygame/${folder} ${version}" --notes "ohmygame/${folder} ${version}, from WhiteTowerAI/ohmygame@${app}"); then
               echo "::error::$tag wasn't released"
               failed+=("$tag")
             fi
