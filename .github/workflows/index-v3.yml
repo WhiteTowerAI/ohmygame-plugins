@@ -1,0 +1,98 @@
+name: Index v3
+
+# The index the current app reads (src/v3/builder.ts), beside v2. It reads the
+# same topic and shares the mirror and the signing key; each index lists only
+# what its app can install.
+
+on:
+  schedule:
+    # Off v2's minutes, and off the hour and half hour, when GitHub delays or drops the most scheduled runs.
+    - cron: "2,32 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: index-v3
+  cancel-in-progress: false
+
+env:
+  OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'dev' }}
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Releases already judged, with the icons and archives they keep; losing them only means downloading those again.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            cache-v3.json
+            images-v3
+            archives-v3
+          key: index-v3-cache-${{ github.run_id }}
+          restore-keys: index-v3-cache-
+      - run: npx tsx src/v3/build.ts --app app-v3 --out out-v3 --cache cache-v3.json --images images-v3 --archives archives-v3 --mirror "$PLUGIN_MIRROR_URL"
+        env:
+          # Only for reading public repositories and releases, at the higher rate limit.
+          GITHUB_TOKEN: ${{ github.token }}
+          PLUGIN_MIRROR_URL: ${{ vars.PLUGIN_MIRROR_URL || 'https://plugins.ohmygame.ai/plugins' }}
+          PLUGIN_RELEASE_KEY: ${{ secrets.PLUGIN_RELEASE_KEY }}
+          PLUGIN_RELEASE_KEY_ID: ${{ vars.PLUGIN_RELEASE_KEY_ID }}
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            cache-v3.json
+            images-v3
+            archives-v3
+          key: index-v3-cache-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: index-v3
+          path: out-v3
+          retention-days: 7
+      - name: Upload to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PLUGIN_INDEX_PREFIX: ${{ vars.R2_PLUGIN_INDEX_PREFIX }}
+        run: |
+          for name in R2_ACCOUNT_ID R2_BUCKET R2_PLUGIN_INDEX_PREFIX AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::warning::$name is not configured; the index stays a workflow artifact"
+              exit 0
+            fi
+          done
+          case "$R2_PLUGIN_INDEX_PREFIX" in
+            /*|*/) echo "::error::R2_PLUGIN_INDEX_PREFIX must not start or end with a slash"; exit 1 ;;
+          esac
+          endpoint="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+          latest=$(node -p 'require("./out-v3/index.json").latest')
+          # As v2 does: archives and icons first, cached for good (their names carry their hashes), then the
+          # index, then the pointer, so no index names a file that isn't there. Nothing is deleted, and nothing
+          # of v2's is touched: v3's archives end in .tar.gz, v2's in .zip.
+          if [ -d archives-v3/packages ]; then
+            aws s3 sync archives-v3/packages "s3://$R2_BUCKET/$R2_PLUGIN_INDEX_PREFIX/packages" \
+              --endpoint-url "$endpoint" --size-only --content-type application/gzip \
+              --cache-control "public, max-age=31536000, immutable"
+          fi
+          aws s3 sync out-v3/assets "s3://$R2_BUCKET/$R2_PLUGIN_INDEX_PREFIX/v3/assets" \
+            --endpoint-url "$endpoint" --size-only \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp "out-v3/$latest" "s3://$R2_BUCKET/$R2_PLUGIN_INDEX_PREFIX/v3/$latest" \
+            --endpoint-url "$endpoint" --content-type application/json \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp out-v3/index.json "s3://$R2_BUCKET/$R2_PLUGIN_INDEX_PREFIX/v3/index.json" \
+            --endpoint-url "$endpoint" --content-type application/json \
+            --cache-control "public, max-age=60"

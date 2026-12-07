@@ -1,0 +1,62 @@
+name: Publish official plugins
+
+# Releases each official plugin in official/ (the current app's) whose version
+# has no GitHub release yet: tag `<folder>-v<version>` on this commit, with the
+# plugin packed as `<folder>-<version>.tar.gz` (src/v3/pack.ts), judged as
+# index v3 will judge it. Index v3 lists, mirrors and signs it on its next run
+# as `ohmygame/<folder>`. Versions start at 2.0.0, above every old-app tag.
+
+on:
+  push:
+    branches: [main]
+    paths: ["official/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'dev' }}
+
+concurrency:
+  group: publish-official
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Release what's new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # One that fails doesn't hold back the others.
+          failed=()
+          for dir in official/*/; do
+            folder=$(basename "$dir")
+            version=$(node -p "require('./${dir}omg-plugin.json').version")
+            tag="${folder}-v${version}"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "$tag is already released"
+              continue
+            fi
+            archive="$RUNNER_TEMP/${folder}-${version}.tar.gz"
+            if ! (npx tsx src/v3/pack.ts "$dir" "$archive" --app app-v3 \
+              && gh release create "$tag" "$archive" --target "$GITHUB_SHA" --latest=false \
+                --title "ohmygame/${folder} ${version}" --notes "ohmygame/${folder} ${version}"); then
+              echo "::error::$tag wasn't released"
+              failed+=("$tag")
+            fi
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "Not released: ${failed[*]}"
+            exit 1
+          fi

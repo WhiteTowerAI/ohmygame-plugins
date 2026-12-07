@@ -1,0 +1,15 @@
+name: Set up the current app
+description: Checks out OhMyGame at OHMYGAME_V3_REF, whose plugin checks index v3 uses, into app-v3 and installs it.
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: WhiteTowerAI/ohmygame
+        ref: ${{ env.OHMYGAME_V3_REF }}
+        path: app-v3
+    - uses: oven-sh/setup-bun@v2
+    # Skip the app's lifecycle scripts: the checks only need its sources and dependencies.
+    - shell: bash
+      working-directory: app-v3
+      run: bun install --frozen-lockfile --ignore-scripts

@@ -5,7 +5,33 @@ plugins released on GitHub, mirrors and signs each release, and holds
 OhMyGame's official plugins. The app reads the index to list plugins and checks
 every download against its signed record.
 
-## Official plugins
+## Two indexes while the app changes over
+
+OhMyGame is moving from the Electron app to the engine-first app (the
+`dev` branch of the app repository). Until the old app is retired, this
+repository builds two indexes from the same topic, mirror and signing key:
+
+| | v2 | v3 |
+| --- | --- | --- |
+| App | the Electron app | the current app (`packages/engine/src/plugins/market.ts`) |
+| Plugin | `.ohmygame-plugin/plugin.json`, released as a `.zip` | `omg-plugin.json`, released as a `.tar.gz` |
+| Official plugins | [`plugins/`](plugins), tags from 0.x/1.x | [`official/`](official), tags from 2.0.0 |
+| Built by | [`src/index-builder.ts`](src/index-builder.ts), `index.yml` | [`src/v3/builder.ts`](src/v3/builder.ts), `index-v3.yml` |
+| Checks | the old app's code at `OHMYGAME_REF` | the current app's `plugins/check.ts` at `OHMYGAME_V3_REF` |
+| Served at | `plugins/v2/index.json` | `plugins/v3/index.json` |
+
+Each index lists only what its app can install, so a release of one kind is
+left out of the other. Index v3 runs none of a plugin's code: it checks the
+archive holds only files and folders, then the manifest and the files it names.
+When the old app is retired, v2 stays at its last version, and `plugins/`,
+`index.yml` and `publish.yml` go.
+
+Official v3 plugins live in [`official/`](official), one folder per plugin
+(`ohmygame/<folder>`). `publish-official.yml` releases each new version as
+`<folder>-v<version>` with its `.tar.gz`. Plugins the app needs offline (model
+providers and agents) ship with the app instead and are not here.
+
+## Official plugins (v2)
 
 Each folder in [`plugins/`](plugins) is plugin `ohmygame/<folder>`, a
 publisher only this organization can use:
@@ -228,7 +254,8 @@ Repository variables:
 | `R2_PLUGIN_INDEX_PREFIX` | `plugins`                             | Key prefix, without surrounding slashes     |
 | `PLUGIN_MIRROR_URL`      | `https://plugins.ohmygame.ai/plugins` | Where that prefix is served, for `release.url` |
 | `PLUGIN_RELEASE_KEY_ID`  | `ohmygame-market-1`                   | The signing key's id, which the app knows   |
-| `OHMYGAME_REF`           | `dev`                                 | The app branch or tag whose checks are used |
+| `OHMYGAME_REF`           | a commit of the old app               | The app ref whose checks index v2 uses      |
+| `OHMYGAME_V3_REF`        | `dev`                                 | The app ref whose checks index v3 uses      |
 
 Repository secrets:
 
@@ -260,4 +287,9 @@ PLUGIN_RELEASE_KEY="$(cat dev-key.pem)" PLUGIN_RELEASE_KEY_ID=dev \
   npm run build -- --out out --cache cache.json --images images --archives archives \
   --repository owner/repo
 npx tsx src/pack-release.ts plugins/tiled tiled.zip   # an official plugin's release asset
+# Index v3, against a checkout of the current app:
+ln -s ../ohmygame app-v3
+PLUGIN_RELEASE_KEY="$(cat dev-key.pem)" PLUGIN_RELEASE_KEY_ID=dev \
+  npx tsx src/v3/build.ts --cache cache-v3.json --repository owner/repo
+npx tsx src/v3/pack.ts official/tiled tiled.tar.gz   # an official v3 plugin's release asset
 ```

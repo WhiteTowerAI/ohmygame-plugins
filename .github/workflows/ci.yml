@@ -10,6 +10,7 @@ permissions:
 
 env:
   OHMYGAME_REF: ${{ vars.OHMYGAME_REF || 'dev' }}
+  OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'dev' }}
 
 jobs:
   check:
@@ -17,5 +18,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-v3
       - run: npm run typecheck
       - run: npm test
