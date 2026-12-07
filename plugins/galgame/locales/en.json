@@ -1,0 +1,13 @@
+{
+  "displayName": "Galgame",
+  "description": "Make galgames and visual novels: live characters that breathe, blink and lip-sync, branching scripts, saves and a backlog, published as a web page.",
+  "longDescription": "A new Galgame project opens with a short sample story you can play at once. Pick LivLiv's live characters in the Characters panel, preview their expressions and moves, and write who they are; leave the story to the agent: it writes scenes in the script format, directs the camera and light, makes backgrounds and voices, and checks every route reaches an ending with the checker and a playtest. Games come with auto, skip, a backlog, save slots and settings, and play in desktop and phone browsers.",
+  "example.1": "Write a short story about a confession on the school rooftop after class, with two characters and three endings.",
+  "example.2": "The rooftop scene is flat: after she says that line, push the camera in and add a heartbeat.",
+  "example.3": "Play every ending and check no route is unreachable.",
+  "keyword.vn": "visual novel",
+  "type.title": "Galgame",
+  "type.description": "Visual novels and dating sims. Live characters, branching scripts, saves, playable on the web.",
+  "panel.title": "Characters",
+  "storyPanel.title": "Story"
+}

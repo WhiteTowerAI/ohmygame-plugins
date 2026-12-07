@@ -1,0 +1,30 @@
+{
+  "name": "@ohmygame/galgame",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Make galgames and visual novels with live LivLiv characters, branching scripts, saves and a backlog.",
+  "keywords": [
+    "ohmygame-plugin",
+    "galgame",
+    "visual-novel",
+    "livliv"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WhiteTowerAI/ohmygame-plugins.git",
+    "directory": "plugins/galgame"
+  },
+  "files": [
+    ".ohmygame-plugin",
+    "assets",
+    "locales",
+    "panel",
+    "skills",
+    "templates",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

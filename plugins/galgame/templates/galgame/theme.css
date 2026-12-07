@@ -1,0 +1,40 @@
+/* The look of the game: change these to restyle the text box, choices, menus and title. */
+:root {
+  --gal-font: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --gal-title-font: "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
+
+  --gal-accent: #e7799b;
+  --gal-text: #3b3343;
+  --gal-muted: #8d8496;
+  --gal-narration: #5d5468;
+  --gal-name-text: #ffffff;
+  --gal-hover: rgb(255 255 255 / 0.55);
+
+  --gal-box-bg: linear-gradient(180deg, rgb(255 255 255 / 0.78), rgb(255 246 250 / 0.9));
+  --gal-box-border: 2px solid rgb(255 255 255 / 0.9);
+  --gal-box-shadow: 0 18px 50px rgb(80 40 70 / 0.22);
+  --gal-blur: 14px;
+  --gal-radius: 28px;
+  --gal-box-inset: 120px;
+  --gal-box-bottom: 36px;
+  --gal-box-height: 290px;
+  --gal-text-size: 38px;
+  --gal-text-shadow: none;
+
+  --gal-choice-bg: rgb(255 255 255 / 0.82);
+  --gal-choice-hover: rgb(255 238 244 / 0.95);
+  --gal-panel-bg: rgb(255 250 252 / 0.92);
+  --gal-veil: rgb(40 20 40 / 0.35);
+
+  --gal-title-size: 128px;
+  --gal-title-color: #ffffff;
+  --gal-title-shadow: 0 4px 24px rgb(120 40 70 / 0.45);
+  --gal-title-veil: linear-gradient(90deg, rgb(60 20 50 / 0.45), transparent 60%);
+}
+
+.portrait {
+  --gal-box-inset: 36px;
+  --gal-box-height: 420px;
+  --gal-text-size: 42px;
+  --gal-title-size: 112px;
+}
