@@ -13,8 +13,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { loadAppChecks } from "./checks.ts";
 import { githubApi } from "./github.ts";
-import { ArchiveTooLarge, buildIndex, DownloadError } from "./index-builder.ts";
-import { fetchWithRetry } from "./network.ts";
+import { buildIndex } from "./index-builder.ts";
+import { download, fetchWithRetry } from "./network.ts";
 import { signingKey } from "./signing.ts";
 
 interface Options {
@@ -50,34 +50,6 @@ function options(argv: string[]): Options {
   if (!result.mirror.startsWith("https://")) throw new Error("--mirror must be an https:// address");
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(result.appRepository)) throw new Error("--app-repository must be OWNER/REPO");
   return result;
-}
-
-/** Downloads an archive, stopping past `limit`: one that big can't be installed. */
-async function download(url: string, limit: number): Promise<Buffer> {
-  let response: Response;
-  try {
-    // Five minutes is far longer than the largest archive should take.
-    response = await fetchWithRetry(url, { redirect: "follow", signal: AbortSignal.timeout(300_000) });
-  } catch (error) {
-    throw new DownloadError((error as Error).message);
-  }
-  if (!response.ok || !response.body) throw new DownloadError(`HTTP ${response.status}`);
-  const chunks: Buffer[] = [];
-  let size = 0;
-  try {
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      size += chunk.length;
-      if (size > limit) break;
-      chunks.push(Buffer.from(chunk));
-    }
-  } catch (error) {
-    throw new DownloadError((error as Error).message);
-  }
-  if (size > limit) {
-    await response.body.cancel().catch(() => {});
-    throw new ArchiveTooLarge();
-  }
-  return Buffer.concat(chunks);
 }
 
 const opts = options(process.argv.slice(2));

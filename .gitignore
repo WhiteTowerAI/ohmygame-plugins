@@ -7,3 +7,8 @@ cache.json
 /plugins/computer-use/dist/
 /plugins/game-tests/dist/
 /.runtime/
+/app-v3
+/out-v3
+/images-v3
+/archives-v3
+cache-v3.json

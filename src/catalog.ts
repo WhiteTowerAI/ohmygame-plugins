@@ -1,7 +1,15 @@
 // What the index says beyond one release's contents: which repository holds
 // a plugin, and what the maintainers blocked, featured or categorized.
 
-import type { IndexedVersion } from "./checks.ts";
+/** What the lists read of a version, in index v2 and v3 alike. */
+export interface ListedVersion {
+  repository: string;
+  tag: string;
+  version: string;
+  publishedAt?: string;
+  plugin?: { id: string; categories?: string[] };
+  rejected?: string[];
+}
 
 const PLUGIN_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -46,9 +54,9 @@ export function parseFeatured(text: string): string[] {
   return list as string[];
 }
 
-const reject = (version: IndexedVersion, reason: string): IndexedVersion => {
+const reject = <V extends ListedVersion>(version: V, reason: string): V => {
   const { plugin: _, ...rest } = version;
-  return { ...rest, rejected: [...(version.rejected ?? []), reason] };
+  return { ...rest, rejected: [...(version.rejected ?? []), reason] } as V;
 };
 
 /**
@@ -67,7 +75,7 @@ export function parseCategories(text: string, known: readonly string[]): Record<
 }
 
 /** Every version of a plugin in categories.json is listed under its categories there. */
-export function applyCategories(versions: IndexedVersion[], categories: Record<string, string[]>): IndexedVersion[] {
+export function applyCategories<V extends ListedVersion>(versions: V[], categories: Record<string, string[]>): V[] {
   return versions.map((version) => {
     const override = version.plugin && categories[version.plugin.id];
     return override ? { ...version, plugin: { ...version.plugin!, categories: override } } : version;
@@ -79,7 +87,7 @@ export function applyCategories(versions: IndexedVersion[], categories: Record<s
  * can say why it's gone, and a block on one plugin of a repository holding
  * several doesn't reach the others.
  */
-export function applyBlocks(versions: IndexedVersion[], blocks: Block[]): IndexedVersion[] {
+export function applyBlocks<V extends ListedVersion>(versions: V[], blocks: Block[]): V[] {
   return versions.map((version) => {
     const block = blocks.find((item) => item.repository.toLowerCase() === version.repository.toLowerCase()
       && (item.plugin === undefined || item.plugin === version.plugin?.id) && (item.version === undefined || item.version === version.version));
@@ -95,7 +103,7 @@ export function applyBlocks(versions: IndexedVersion[], blocks: Block[]): Indexe
  * with no known date never comes before one with a date. Run this before
  * applyBlocks.
  */
-export function applyClaims(versions: IndexedVersion[], firstReleased: ReadonlyMap<string, string>): IndexedVersion[] {
+export function applyClaims<V extends ListedVersion>(versions: V[], firstReleased: ReadonlyMap<string, string>): V[] {
   const earlier = (a: string, b: string) => {
     const [dateA, dateB] = [firstReleased.get(a), firstReleased.get(b)];
     if (dateA !== dateB) return dateB === undefined || (dateA !== undefined && dateA < dateB);
@@ -119,8 +127,8 @@ export function applyClaims(versions: IndexedVersion[], firstReleased: ReadonlyM
  * The app knows a release by its id and version, so only one release may hold
  * each: the one published first. Run this after applyClaims.
  */
-export function applyVersionClaims(versions: IndexedVersion[]): IndexedVersion[] {
-  const first = new Map<string, IndexedVersion>();
+export function applyVersionClaims<V extends ListedVersion>(versions: V[]): V[] {
+  const first = new Map<string, V>();
   for (const version of versions) {
     if (!version.plugin) continue;
     const key = `${version.plugin.id}@${version.version}`;
@@ -134,7 +142,7 @@ export function applyVersionClaims(versions: IndexedVersion[]): IndexedVersion[]
 }
 
 /** The featured plugins someone can install, in the file's order. */
-export function featuredPlugins(featured: string[], versions: IndexedVersion[]): string[] {
+export function featuredPlugins(featured: string[], versions: ListedVersion[]): string[] {
   const available = new Set(versions.flatMap((version) => (version.plugin && !version.rejected ? [version.plugin.id] : [])));
   return featured.filter((id) => available.has(id));
 }

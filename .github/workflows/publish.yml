@@ -16,6 +16,7 @@ permissions:
 
 env:
   OHMYGAME_REF: ${{ vars.OHMYGAME_REF || 'dev' }}
+  OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'dev' }}
 
 concurrency:
   group: publish
@@ -27,6 +28,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      # npm test checks index v3 too.
+      - uses: ./.github/actions/setup-v3
       # Packs and judges each plugin as the index will, so none is released that it would refuse.
       - run: npm test
       - name: Release what's new
