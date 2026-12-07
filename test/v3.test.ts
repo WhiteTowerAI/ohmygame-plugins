@@ -103,7 +103,7 @@ describe("index v3", () => {
         "https://github.com/assets/odd.tar.gz": await packed({ "omg-plugin.json": manifest("odd", "0.1.0"), "icon.svg/readme.txt": "not an icon" }, "odd"),
         "https://github.com/assets/wrong.tar.gz": await packed({ "omg-plugin.json": manifest("wrong", "0.3.0", { icon: undefined }) }),
         "https://github.com/assets/blocked.tar.gz": await packed({ "omg-plugin.json": manifest("blocked", "0.1.0", { icon: undefined }) }),
-        "https://github.com/assets/godot-2.0.0.tar.gz": (await packOfficial(app, "official/godot")).archive,
+        "https://github.com/assets/godot-2.0.0.tar.gz": (await packOfficial(app, path.join(APP, "plugins/godot"))).archive,
       },
     );
     const dirs = await folders();
@@ -154,11 +154,11 @@ describe("index v3", () => {
   });
 
   it("packs every official plugin as the index would list it", async () => {
-    const names = (await readdir("official", { withFileTypes: true })).filter((item) => item.isDirectory()).map((item) => item.name);
+    const names = JSON.parse(await readFile(path.join(APP, "plugins/market.json"), "utf8")) as string[];
     assert.ok(names.length > 0);
     for (const name of names) {
-      const { version } = await packOfficial(app, path.join("official", name));
-      assert.equal(version, JSON.parse(await readFile(path.join("official", name, "omg-plugin.json"), "utf8")).version, name);
+      const { version } = await packOfficial(app, path.join(APP, "plugins", name));
+      assert.equal(version, JSON.parse(await readFile(path.join(APP, "plugins", name, "omg-plugin.json"), "utf8")).version, name);
     }
   });
 });

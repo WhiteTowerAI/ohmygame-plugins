@@ -1,7 +1,7 @@
 # ohmygame-plugins
 
 Builds the index of [OhMyGame](https://github.com/WhiteTowerAI/ohmygame)
-plugins released on GitHub, mirrors and signs each release, and holds
+plugins released on GitHub, mirrors and signs each release, and releases
 OhMyGame's official plugins. The app reads the index to list plugins and checks
 every download against its signed record.
 
@@ -15,7 +15,7 @@ repository builds two indexes from the same topic, mirror and signing key:
 | --- | --- | --- |
 | App | the Electron app | the current app (`packages/engine/src/plugins/market.ts`) |
 | Plugin | `.ohmygame-plugin/plugin.json`, released as a `.zip` | `omg-plugin.json`, released as a `.tar.gz` |
-| Official plugins | [`plugins/`](plugins), tags from 0.x/1.x | [`official/`](official), tags from 2.0.0 |
+| Official plugins | [`plugins/`](plugins), tags from 0.x/1.x | the app's `plugins/` named in `plugins/market.json`, tags from 2.0.0 |
 | Built by | [`src/index-builder.ts`](src/index-builder.ts), `index.yml` | [`src/v3/builder.ts`](src/v3/builder.ts), `index-v3.yml` |
 | Checks | the old app's code at `OHMYGAME_REF` | the current app's `plugins/check.ts` at `OHMYGAME_V3_REF` |
 | Served at | `plugins/v2/index.json` | `plugins/v3/index.json` |
@@ -26,10 +26,12 @@ archive holds only files and folders, then the manifest and the files it names.
 When the old app is retired, v2 stays at its last version, and `plugins/`,
 `index.yml` and `publish.yml` go.
 
-Official v3 plugins live in [`official/`](official), one folder per plugin
-(`ohmygame/<folder>`). `publish-official.yml` releases each new version as
+Official v3 plugins live in the app repository, beside the ones it ships, so
+its tests and screenshots use them: `plugins/market.json` there names the ones
+released here instead of shipped (`ohmygame/<folder>`). `publish-official.yml`
+reads them from the app at `OHMYGAME_V3_REF` and releases each new version as
 `<folder>-v<version>` with its `.tar.gz`. Plugins the app needs offline (model
-providers and agents) ship with the app instead and are not here.
+providers and agents) ship with the app instead.
 
 ## Official plugins (v2)
 
@@ -291,5 +293,5 @@ npx tsx src/pack-release.ts plugins/tiled tiled.zip   # an official plugin's rel
 ln -s ../ohmygame app-v3
 PLUGIN_RELEASE_KEY="$(cat dev-key.pem)" PLUGIN_RELEASE_KEY_ID=dev \
   npx tsx src/v3/build.ts --cache cache-v3.json --repository owner/repo
-npx tsx src/v3/pack.ts official/tiled tiled.tar.gz   # an official v3 plugin's release asset
+npx tsx src/v3/pack.ts app-v3/plugins/tiled tiled.tar.gz   # an official v3 plugin's release asset
 ```

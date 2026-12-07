@@ -1,4 +1,5 @@
-// Packs an official plugin in official/ for its GitHub release, as `omg plugin
+// Packs an official plugin (the app's plugins/<name>, named in its
+// plugins/market.json) for its GitHub release, as `omg plugin
 // publish` packs one: a .tar.gz with the plugin's files (hidden ones and
 // node_modules aside) under a `<name>/` folder. It is judged as the index will
 // judge the release, so none is released that the index would refuse.
