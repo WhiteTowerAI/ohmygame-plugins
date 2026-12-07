@@ -465,3 +465,28 @@ export async function preview(context, action) {
     await wait(RETRY_DELAYS[attempt], signal);
   }
 }
+
+export const GIT_ACTIONS = ["status", "sync"];
+
+/**
+ * The project's Git state against Maker's main, or a pull of it. A build can
+ * push a follow-up commit of Maker's own, which only a sync brings into the
+ * folder. Maker always prints a JSON report with `ok`, also for a conflict or
+ * a blocked sync, and that report is passed on for the agent to follow.
+ */
+export async function git(context, action) {
+  const { directory, workspace, signal } = context;
+  if (!GIT_ACTIONS.includes(action)) throw new Error("Unsupported Git action");
+  if (!(await installed(directory)))
+    throw new Error("Prepare TapTap Maker first");
+  if (!(await binding(workspace)))
+    throw new Error("Connect a Maker project before syncing it");
+  const report = await maker(
+    directory,
+    ["git", action, "--target-dir", workspace, "--json"],
+    { accept: (value) => typeof value?.ok === "boolean", signal },
+  );
+  if (typeof report?.ok !== "boolean")
+    throw new Error("Maker returned no Git report");
+  return JSON.parse(redact(JSON.stringify(report)));
+}
