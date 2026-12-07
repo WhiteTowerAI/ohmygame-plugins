@@ -157,7 +157,8 @@ export async function buildIndex(options: BuildOptions): Promise<{ index: unknow
   /** The verdict on a release's archive: from the cache when nothing it rests on changed and what it keeps is there. */
   async function judged(repository: FoundRepository, release: FoundRelease, tag: { version: string; name?: string }, cached: CachedRelease | undefined): Promise<CachedRelease> {
     const tarballs = release.assets.filter((asset) => TARBALL.test(asset.name));
-    const archiveKey = tarballs.length === 1 ? `asset:${tarballs[0]!.id}` : tarballs.length ? "many" : "source";
+    const zipOnly = !tarballs.length && release.assets.some((item) => item.name.toLowerCase().endsWith(".zip"));
+    const archiveKey = tarballs.length === 1 ? `asset:${tarballs[0]!.id}` : tarballs.length ? "many" : zipOnly ? "zip" : "source";
     const same = cached?.release === release.id && cached.archive === archiveKey && cached.version === tag.version;
     if (cached && same && cached.checks === checks) {
       const icon = iconOf(cached.verdict);
@@ -193,7 +194,10 @@ export async function buildIndex(options: BuildOptions): Promise<{ index: unknow
       }
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
-    const verdict = await judgeArchive(app, bytes, { owner: repository.owner, version: tag.version, ...(tag.name ? { name: tag.name } : {}) }, save);
+    // Whatever a release holds, it only leaves itself out: one odd archive can't stop the run.
+    const verdict = await judgeArchive(app, bytes, { owner: repository.owner, version: tag.version, ...(tag.name ? { name: tag.name } : {}) }, save).catch(
+      (error: unknown): Verdict => ({ rejected: [`it couldn't be checked: ${(error as Error).message}`] }),
+    );
     const result: CachedRelease = { ...base, sha256, size: bytes.length, verdict };
     if (verdict.plugin) {
       await mkdir(path.dirname(archiveAt(result)), { recursive: true });
@@ -204,7 +208,13 @@ export async function buildIndex(options: BuildOptions): Promise<{ index: unknow
 
   const lists = options.lists ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
   versions = applyBlocks(applyVersionClaims(applyClaims(versions, firstReleased)), parseBlocked(await readFile(path.join(lists, "blocked.json"), "utf8")));
-  versions = applyCategories(versions, parseCategories(await readFile(path.join(lists, "categories.json"), "utf8"), app.categories));
+  // categories.json is shared with v2, whose app knows other categories: here only the ones this app knows count.
+  const categories = Object.fromEntries(
+    Object.entries(JSON.parse(await readFile(path.join(lists, "categories.json"), "utf8")) as Record<string, unknown>)
+      .map(([id, list]) => [id, Array.isArray(list) ? list.filter((item) => app.categories.includes(item)) : list] as const)
+      .filter(([, list]) => !Array.isArray(list) || list.length),
+  );
+  versions = applyCategories(versions, parseCategories(JSON.stringify(categories), app.categories));
   for (const item of versions) log(`${item.rejected ? "rejected" : "ok      "} ${item.repository} ${item.tag}${item.rejected ? `: ${item.rejected.join("; ")}` : ` -> ${item.plugin?.id}`}`);
   const listed = versions.filter((version) => !version.rejected?.length && version.plugin && version.release);
   const featured = featuredPlugins(parseFeatured(await readFile(path.join(lists, "featured.json"), "utf8")), listed);

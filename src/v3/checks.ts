@@ -177,8 +177,8 @@ export async function judgeArchive(app: AppChecks, bytes: Buffer, release: { own
 async function keepIcon(app: AppChecks, file: string, save: SaveImage): Promise<string | undefined> {
   const extension = path.extname(file).toLowerCase();
   if (!app.iconTypes[extension]) return undefined;
-  const bytes = await readFile(file);
-  if (bytes.length > app.maxIconBytes) return undefined;
+  const bytes = await readFile(file).catch(() => undefined);
+  if (!bytes || bytes.length > app.maxIconBytes) return undefined;
   const name = `${createHash("sha256").update(bytes).digest("hex")}${extension}`;
   await save(name, bytes);
   return `assets/${name}`;

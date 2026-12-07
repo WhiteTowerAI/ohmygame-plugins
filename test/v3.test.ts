@@ -75,7 +75,8 @@ async function folders() {
   const lists = path.join(root, "lists");
   await mkdir(lists);
   await writeFile(path.join(lists, "blocked.json"), JSON.stringify([{ repository: "acme/blocked", reason: "spam" }]));
-  await writeFile(path.join(lists, "categories.json"), "{}");
+  // Shared with v2: a category this app doesn't know is dropped, not fatal.
+  await writeFile(path.join(lists, "categories.json"), JSON.stringify({ "acme/tiles": ["art", "provider"], "acme/gone": ["provider"] }));
   await writeFile(path.join(lists, "featured.json"), '["acme/tiles", "ohmygame/godot"]');
   return { out: path.join(root, "out"), images: path.join(root, "images"), archives: path.join(root, "archives"), lists };
 }
@@ -88,6 +89,7 @@ describe("index v3", () => {
         { repo: repo("Acme", "tiles"), releases: [release("v1.0.0", ["tiles-1.0.0.tar.gz"]), release("v0.9.0")] },
         { repo: repo("acme", "old"), releases: [release("v2.0.0", ["old-2.0.0.zip"])] },
         { repo: repo("acme", "linky"), releases: [release("v0.1.0", ["linky.tar.gz"])] },
+        { repo: repo("acme", "odd"), releases: [release("v0.1.0", ["odd.tar.gz"])] },
         { repo: repo("acme", "wrong"), releases: [release("v0.2.0", ["wrong.tar.gz"])] },
         { repo: repo("acme", "blocked"), releases: [release("v0.1.0", ["blocked.tar.gz"])] },
         { repo: repo("WhiteTowerAI", "ohmygame-plugins"), releases: [release("godot-v2.0.0", ["godot-2.0.0.tar.gz"]), release("godot-v1.0.4", ["godot-1.0.4.zip"])] },
@@ -97,6 +99,8 @@ describe("index v3", () => {
         [`https://codeload.github.com/Acme/tiles/tar.gz/${createHash("sha1").update("v0.9.0").digest("hex")}`]: await packed({ "omg-plugin.json": manifest("tiles", "0.9.0", { icon: undefined }) }, "tiles-abc"),
         [`https://codeload.github.com/acme/old/tar.gz/${createHash("sha1").update("v2.0.0").digest("hex")}`]: await packed({ ".ohmygame-plugin/plugin.json": "{}" }, "old-abc"),
         "https://github.com/assets/linky.tar.gz": await packed({ "omg-plugin.json": manifest("linky", "0.1.0", { icon: undefined }) }, "linky", { "secrets.txt": "/etc/passwd" }),
+        // Its icon is a folder: listed without one.
+        "https://github.com/assets/odd.tar.gz": await packed({ "omg-plugin.json": manifest("odd", "0.1.0"), "icon.svg/readme.txt": "not an icon" }, "odd"),
         "https://github.com/assets/wrong.tar.gz": await packed({ "omg-plugin.json": manifest("wrong", "0.3.0", { icon: undefined }) }),
         "https://github.com/assets/blocked.tar.gz": await packed({ "omg-plugin.json": manifest("blocked", "0.1.0", { icon: undefined }) }),
         "https://github.com/assets/godot-2.0.0.tar.gz": (await packOfficial(app, "official/godot")).archive,
@@ -111,9 +115,10 @@ describe("index v3", () => {
     };
 
     assert.equal(index.schemaVersion, 3);
-    assert.deepEqual(index.versions.map((version) => `${version.plugin!.id} ${version.version}`), ["acme/tiles 1.0.0", "acme/tiles 0.9.0", "ohmygame/godot 2.0.0"]);
+    assert.deepEqual(index.versions.map((version) => `${version.plugin!.id} ${version.version}`), ["acme/odd 0.1.0", "acme/tiles 1.0.0", "acme/tiles 0.9.0", "ohmygame/godot 2.0.0"]);
     assert.deepEqual(index.featured, ["acme/tiles", "ohmygame/godot"]);
-    assert.deepEqual(Object.keys(index.repositories), ["Acme/tiles", "WhiteTowerAI/ohmygame-plugins"]);
+    assert.deepEqual(Object.keys(index.repositories).sort(), ["Acme/tiles", "WhiteTowerAI/ohmygame-plugins", "acme/odd"]);
+    assert.equal(index.versions.find((version) => version.plugin!.id === "acme/odd")!.plugin!.icon, undefined);
     const tiles = index.versions.find((version) => version.version === "1.0.0")!;
     assert.deepEqual(tiles.plugin, { id: "acme/tiles", name: "tiles", displayName: "Tiles", description: "Tile maps.", categories: ["art"], icon: tiles.plugin!.icon, code: false });
     assert.match(tiles.plugin!.icon!, /^assets\/[0-9a-f]{64}\.svg$/);
@@ -140,6 +145,12 @@ describe("index v3", () => {
     downloads.length = 0;
     await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", cache, ...dirs });
     assert.deepEqual(downloads, []);
+
+    // Once its .zip is gone, an old-app release is judged again, from its source.
+    const old = (await github.releases("acme", "old"))[0]!;
+    old.assets = [];
+    await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", cache, ...dirs });
+    assert.deepEqual(downloads, [`https://codeload.github.com/acme/old/tar.gz/${createHash("sha1").update("v2.0.0").digest("hex")}`]);
   });
 
   it("packs every official plugin as the index would list it", async () => {
