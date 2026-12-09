@@ -3,10 +3,11 @@ name: Publish official plugins
 # Releases each official plugin whose version has no GitHub release yet. They
 # live in the app repository (WhiteTowerAI/ohmygame at OHMYGAME_V3_REF, checked
 # out as app-v3/): its plugins/market.json names them, beside the plugins it
-# ships. Each is tagged `<folder>-v<version>` on this repository's commit, with
+# ships. Each is tagged `<folder>@<version>` on this repository's commit, with
 # the plugin packed as `<folder>-<version>.tar.gz` (src/v3/pack.ts), judged as
 # index v3 will judge it. Index v3 lists, mirrors and signs it on its next run
-# as `ohmygame/<folder>`. Versions start at 2.0.0, above every old-app tag.
+# as `ohmygame/<folder>`. Old-app plugins here are tagged `<folder>-v<version>`,
+# which only index v2 reads, so versions start at 0.1.0 whatever those reached.
 
 on:
   schedule:
@@ -46,7 +47,7 @@ jobs:
           for folder in $(node -p "require('./app-v3/plugins/market.json').join(' ')"); do
             dir="app-v3/plugins/${folder}/"
             version=$(node -p "require('./${dir}omg-plugin.json').version")
-            tag="${folder}-v${version}"
+            tag="${folder}@${version}"
             if gh release view "$tag" >/dev/null 2>&1; then
               echo "$tag is already released"
               continue

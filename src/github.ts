@@ -54,6 +54,7 @@ const HOST_API = /export const PLUGIN_HOST_API_VERSION(?:\s*:\s*string)?\s*=\s*[
 const VERSION = "(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";
 const ROOT_TAG = new RegExp(`^v(${VERSION})$`);
 const NAMED_TAG = new RegExp(`^([a-z0-9]+(?:-[a-z0-9]+)*)-v(${VERSION})$`);
+const V3_NAMED_TAG = new RegExp(`^([a-z0-9]+(?:-[a-z0-9]+)*)@(${VERSION})$`);
 
 /**
  * A release tag the index reads: `v<version>` for a repository that is one
@@ -64,6 +65,19 @@ export function parseTag(tag: string): { version: string; name?: string } | unde
   const root = ROOT_TAG.exec(tag);
   if (root) return { version: root[1]! };
   const named = NAMED_TAG.exec(tag);
+  return named ? { name: named[1]!, version: named[2]! } : undefined;
+}
+
+/**
+ * A release tag index v3 reads: `v<version>` for a repository that is one
+ * plugin, or `<name>@<version>` in a repository of several. Old-app plugins in
+ * those are tagged `<name>-v<version>`, which this never reads and `parseTag`
+ * (index v2) always does, so each index sees only its own app's releases.
+ */
+export function parseV3Tag(tag: string): { version: string; name?: string } | undefined {
+  const root = ROOT_TAG.exec(tag);
+  if (root) return { version: root[1]! };
+  const named = V3_NAMED_TAG.exec(tag);
   return named ? { name: named[1]!, version: named[2]! } : undefined;
 }
 

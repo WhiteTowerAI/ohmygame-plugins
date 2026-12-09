@@ -83,7 +83,10 @@ async function folders() {
 
 describe("index v3", () => {
   it("lists what the app installs, signed, and leaves out old-app plugins and what it can't unpack safely", async () => {
-    const good = await packed({ "omg-plugin.json": manifest("tiles", "1.0.0"), "icon.svg": ICON }, "tiles");
+    // Its words in two languages and the oldest app it runs on, passed on as they are.
+    const words = { displayName: { en: "Tiles", "zh-CN": "瓦片" }, description: { en: "Tile maps.", "zh-CN": "瓦片地图。" }, minAppVersion: "0.0.1" };
+    const good = await packed({ "omg-plugin.json": manifest("tiles", "1.0.0", words), "icon.svg": ICON }, "tiles");
+    const godot = JSON.parse(await readFile(path.join(APP, "plugins/godot/omg-plugin.json"), "utf8")) as { version: string };
     const { github, download, downloads } = world(
       [
         { repo: repo("Acme", "tiles"), releases: [release("v1.0.0", ["tiles-1.0.0.tar.gz"]), release("v0.9.0")] },
@@ -92,7 +95,8 @@ describe("index v3", () => {
         { repo: repo("acme", "odd"), releases: [release("v0.1.0", ["odd.tar.gz"])] },
         { repo: repo("acme", "wrong"), releases: [release("v0.2.0", ["wrong.tar.gz"])] },
         { repo: repo("acme", "blocked"), releases: [release("v0.1.0", ["blocked.tar.gz"])] },
-        { repo: repo("WhiteTowerAI", "ohmygame-plugins"), releases: [release("godot-v2.0.0", ["godot-2.0.0.tar.gz"]), release("godot-v1.0.4", ["godot-1.0.4.zip"])] },
+        // The old app's are tagged <name>-v<version>, even one with a .tar.gz: never read here.
+        { repo: repo("WhiteTowerAI", "ohmygame-plugins"), releases: [release(`godot@${godot.version}`, [`godot-${godot.version}.tar.gz`]), release("godot-v1.0.4", ["godot-1.0.4.zip"]), release("godot-v9.0.0", ["godot-9.0.0.tar.gz"])] },
       ],
       {
         "https://github.com/assets/tiles-1.0.0.tar.gz": good,
@@ -103,7 +107,7 @@ describe("index v3", () => {
         "https://github.com/assets/odd.tar.gz": await packed({ "omg-plugin.json": manifest("odd", "0.1.0"), "icon.svg/readme.txt": "not an icon" }, "odd"),
         "https://github.com/assets/wrong.tar.gz": await packed({ "omg-plugin.json": manifest("wrong", "0.3.0", { icon: undefined }) }),
         "https://github.com/assets/blocked.tar.gz": await packed({ "omg-plugin.json": manifest("blocked", "0.1.0", { icon: undefined }) }),
-        "https://github.com/assets/godot-2.0.0.tar.gz": (await packOfficial(app, path.join(APP, "plugins/godot"))).archive,
+        [`https://github.com/assets/godot-${godot.version}.tar.gz`]: (await packOfficial(app, path.join(APP, "plugins/godot"))).archive,
       },
     );
     const dirs = await folders();
@@ -115,12 +119,12 @@ describe("index v3", () => {
     };
 
     assert.equal(index.schemaVersion, 3);
-    assert.deepEqual(index.versions.map((version) => `${version.plugin!.id} ${version.version}`), ["acme/odd 0.1.0", "acme/tiles 1.0.0", "acme/tiles 0.9.0", "ohmygame/godot 2.0.0"]);
+    assert.deepEqual(index.versions.map((version) => `${version.plugin!.id} ${version.version}`), ["acme/odd 0.1.0", "acme/tiles 1.0.0", "acme/tiles 0.9.0", `ohmygame/godot ${godot.version}`]);
     assert.deepEqual(index.featured, ["acme/tiles", "ohmygame/godot"]);
     assert.deepEqual(Object.keys(index.repositories).sort(), ["Acme/tiles", "WhiteTowerAI/ohmygame-plugins", "acme/odd"]);
     assert.equal(index.versions.find((version) => version.plugin!.id === "acme/odd")!.plugin!.icon, undefined);
     const tiles = index.versions.find((version) => version.version === "1.0.0")!;
-    assert.deepEqual(tiles.plugin, { id: "acme/tiles", name: "tiles", displayName: "Tiles", description: "Tile maps.", categories: ["art"], icon: tiles.plugin!.icon, code: false });
+    assert.deepEqual(tiles.plugin, { id: "acme/tiles", name: "tiles", ...words, categories: ["art"], icon: tiles.plugin!.icon, code: false });
     assert.match(tiles.plugin!.icon!, /^assets\/[0-9a-f]{64}\.svg$/);
     assert.equal(tiles.github, "https://github.com/assets/tiles-1.0.0.tar.gz");
     const sha256 = createHash("sha256").update(good).digest("hex");
@@ -139,7 +143,7 @@ describe("index v3", () => {
     assert.match(why("acme/wrong")!, /the tag says version 0\.2\.0, and its omg-plugin\.json 0\.3\.0/);
     assert.match(why("acme/blocked")!, /blocked: spam/);
     // Old-app releases aren't downloaded at all.
-    assert.ok(!downloads.some((url) => url.includes("/old") || url.endsWith(".zip")));
+    assert.ok(!downloads.some((url) => url.includes("/old") || url.endsWith(".zip") || url.includes("godot-9.0.0")));
 
     // A second run judges nothing again.
     downloads.length = 0;
