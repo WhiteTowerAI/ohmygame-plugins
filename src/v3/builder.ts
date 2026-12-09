@@ -1,7 +1,8 @@
 // Builds index v3, the one the current app reads (`plugins.url`), from the same
 // GitHub search as v2: public repositories with the topic. Each release whose
-// tag names a version is judged once (src/v3/checks.ts): its one .tar.gz asset,
-// else, for a `v<version>` tag without a .zip, the tag's source. Old-app
+// tag names a version (`v<version>`, or `<name>@<version>` in a repository of
+// several: parseV3Tag) is judged once (src/v3/checks.ts): its one .tar.gz
+// asset, else, for a `v<version>` tag without a .zip, the tag's source. Old-app
 // releases (a .zip) are left out here, as v2 leaves out these. What can be
 // installed is kept for the mirror, named by its digest, and signed with the
 // market's key; blocked.json, categories.json and featured.json apply as in
@@ -13,7 +14,7 @@ import { access, copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyBlocks, applyCategories, applyClaims, applyVersionClaims, featuredPlugins, parseBlocked, parseCategories, parseFeatured, type RepositoryFacts } from "../catalog.ts";
-import { GitHubError, parseTag, type FoundRelease, type FoundRepository, type GitHubApi } from "../github.ts";
+import { GitHubError, parseV3Tag, type FoundRelease, type FoundRepository, type GitHubApi } from "../github.ts";
 import { ArchiveTooLarge, DownloadError } from "../index-builder.ts";
 import { signRelease, type SignedRelease, type SigningKey } from "../signing.ts";
 import { judgeArchive, type AppChecks, type IndexedPlugin, type SaveImage, type Verdict } from "./checks.ts";
@@ -125,7 +126,7 @@ export async function buildIndex(options: BuildOptions): Promise<{ index: unknow
     }
     seen.add(full.toLowerCase());
     for (const release of releases) {
-      const tag = parseTag(release.tag);
+      const tag = parseV3Tag(release.tag);
       if (release.draft || !tag) continue;
       if (release.publishedAt && (firstReleased.get(full) ?? "￿") > release.publishedAt) firstReleased.set(full, release.publishedAt);
       const key = `${full.toLowerCase()}@${release.tag}`;

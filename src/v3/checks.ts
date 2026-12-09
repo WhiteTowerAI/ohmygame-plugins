@@ -23,15 +23,20 @@ export const MANIFEST = "omg-plugin.json";
 /** At most this many files and folders in an archive, as many as a Skill may hold. */
 const MAX_ENTRIES = 5000;
 
+/** Text people read: English, or language → text with "en" (the app's `Words`). */
+type Words = string | Record<string, string>;
+
 /** What the app reads from a manifest that the index passes on. */
 interface Manifest {
   name: string;
   version: string;
-  displayName?: string;
-  description: string;
+  /** The oldest OhMyGame it runs on; an older app leaves the version out. */
+  minAppVersion?: string;
+  displayName?: Words;
+  description: Words;
   categories?: string[];
   icon?: string;
-  secrets: Record<string, { about: string; hosts: string[] }>;
+  secrets: Record<string, { about: Words; hosts: string[] }>;
   uses?: string[];
   programs: Record<string, unknown>;
   entries?: string;
@@ -70,8 +75,9 @@ export interface IndexedPlugin {
   /** `<publisher>/<name>`: the owner, lowercased, and `ohmygame` for WhiteTowerAI's. */
   id: string;
   name: string;
-  displayName?: string;
-  description: string;
+  minAppVersion?: string;
+  displayName?: Words;
+  description: Words;
   categories?: string[];
   /** Its icon, beside the index: `assets/<sha256>.<ext>`. */
   icon?: string;
@@ -123,7 +129,7 @@ async function listingIssue(archive: string, maxBytes: number): Promise<string |
 
 /**
  * Judges a release's archive. `owner` is the repository's owner; `name` is the
- * plugin a `<name>-v<version>` tag names, in a repository that holds several.
+ * plugin a `<name>@<version>` tag names, in a repository that holds several.
  */
 export async function judgeArchive(app: AppChecks, bytes: Buffer, release: { owner: string; version: string; name?: string }, save: SaveImage): Promise<Verdict> {
   const work = await mkdtemp(path.join(tmpdir(), "ohmygame-index-v3-"));
@@ -158,6 +164,7 @@ export async function judgeArchive(app: AppChecks, bytes: Buffer, release: { own
     const plugin: IndexedPlugin = {
       id,
       name: manifest.name,
+      ...(manifest.minAppVersion ? { minAppVersion: manifest.minAppVersion } : {}),
       ...(manifest.displayName ? { displayName: manifest.displayName } : {}),
       description: manifest.description,
       ...(categories?.length ? { categories } : {}),

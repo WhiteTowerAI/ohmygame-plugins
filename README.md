@@ -30,8 +30,10 @@ Official v3 plugins live in the app repository, beside the ones it ships, so
 its tests and screenshots use them: `plugins/market.json` there names the ones
 released here instead of shipped (`ohmygame/<folder>`). `publish-official.yml`
 reads them from the app at `OHMYGAME_V3_REF` and releases each new version as
-`<folder>-v<version>` with its `.tar.gz`. Plugins the app needs offline (model
-providers and agents) ship with the app instead.
+`<folder>@<version>` with its `.tar.gz`: v3 reads only that shape (and
+`v<version>` in a repository of one plugin), v2 only `<folder>-v<version>`, so
+their numbers don't meet; v3's start at 0.1.0. Plugins the app needs offline
+(model providers and agents) ship with the app instead.
 
 ## Official plugins (v2)
 
