@@ -3,7 +3,7 @@
   "properties": {
     "scene": {
       "type": "string",
-      "pattern": "^res://[^\\u0000]{1,300}\\.tscn$",
+      "pattern": "^res://[^\\x00]{1,300}\\.tscn$",
       "description": "The scene to run, such as res://levels/level_1.tscn; the main scene when omitted"
     },
     "frames": {

@@ -11,6 +11,29 @@ import { crc32, deflateRawSync } from "node:zlib";
 // @ts-expect-error The plugin's native code is plain JavaScript.
 import { godotBuild, installWebTemplates, isSelfContained, templatesFolder, templatesProblem, templatesUrl } from "../plugins/godot/native/templates.mjs";
 
+it("uses portable patterns for the Godot run tool schemas", async () => {
+  const readSchema = async (tool: string) =>
+    JSON.parse(await readFile(new URL(`../plugins/godot/tools/${tool}.json`, import.meta.url), "utf8"));
+  const headless = await readSchema("run-headless");
+  const game = await readSchema("run-game");
+
+  for (const pattern of [headless.properties.scene.pattern, game.properties.scene.pattern]) {
+    assert.doesNotMatch(pattern, /\\u[\da-f]{4}/i, "Go-based clients reject JavaScript Unicode escapes");
+    const scene = new RegExp(pattern, "u");
+    assert.match("res://levels/关卡.tscn", scene);
+    assert.doesNotMatch("res://levels/bad\x00name.tscn", scene);
+    assert.doesNotMatch("res://levels/other.txt", scene);
+  }
+
+  for (const pattern of [game.properties.args.items.pattern, game.properties.env.additionalProperties.pattern]) {
+    assert.doesNotMatch(pattern, /\\u[\da-f]{4}/i, "Go-based clients reject JavaScript Unicode escapes");
+    const value = new RegExp(pattern, "u");
+    assert.match("", value);
+    assert.match("a normal value", value);
+    assert.doesNotMatch("bad\x00value", value);
+  }
+});
+
 /** A zip as Godot's .tpz is one: stored and deflated entries under `templates/`. */
 function zip(files: Record<string, Buffer>, { stored = [] as string[], corrupt = "" } = {}) {
   const locals: Buffer[] = [];
