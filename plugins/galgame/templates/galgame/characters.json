@@ -1,0 +1,15 @@
+{
+  "characters": [
+    {
+      "name": "濑名",
+      "model": "characters/sena.livliv",
+      "color": "#e7799b",
+      "persona": "高二学妹，文学部唯一的部员。内向，说话常带省略号，鼓起勇气时会突然很直接。喜欢黄昏和旧书。"
+    },
+    {
+      "name": "我",
+      "color": "#6b8fd6",
+      "persona": "主角，高三，回家部。"
+    }
+  ]
+}

@@ -78,6 +78,11 @@ publisher only this organization can use:
   Levels panel that edits Tiled JSON maps in the project: tiles, layers,
   collisions and spawn points. It is on only in projects that turn it on
   (requires OhMyGame API 2.34).
+- Visual novels: [`galgame`](plugins/galgame), an optional Beta Galgame
+  project type: a web visual novel engine with live LivLiv characters, `.gal`
+  story scripts and a checker, a Characters panel to pick and try the cast,
+  a read-only Story panel with the scene graph, and a Skill for writing and
+  directing the story (requires OhMyGame API 2.38).
 - Local image workflows: [`comfyui`](plugins/comfyui), an optional Beta for
   an existing local server, API-format workflow import and durable image recovery
   (requires host API 2.31).

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://www.ohmygame.ai/schema/plugin-2.json",
+  "id": "ohmygame/galgame",
+  "version": "0.1.0",
+  "engines": {
+    "ohmygame-api": "^2.38.0"
+  },
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "longDescription": "%longDescription%",
+  "examples": [
+    "%example.1%",
+    "%example.2%",
+    "%example.3%"
+  ],
+  "beta": true,
+  "icon": "./assets/icon.svg",
+  "categories": [
+    "engine"
+  ],
+  "keywords": [
+    "%keyword.vn%",
+    "galgame",
+    "visual novel",
+    "LivLiv"
+  ],
+  "activation": {
+    "files": [
+      "characters.json"
+    ]
+  },
+  "appliesTo": [
+    "ohmygame/galgame:galgame"
+  ],
+  "ui": {
+    "major": 1,
+    "accent": {
+      "light": "#c94f78",
+      "dark": "#f08cae"
+    }
+  },
+  "capabilities": {
+    "project.files": "write",
+    "composer": true
+  },
+  "contributes": {
+    "skills": "./skills/",
+    "projectTypes": [
+      {
+        "id": "galgame",
+        "title": "%type.title%",
+        "description": "%type.description%",
+        "icon": "./assets/icon.svg",
+        "cover": "./assets/cover.webp",
+        "template": "./templates/galgame/",
+        "recognize": {
+          "files": [
+            "characters.json",
+            "engine/game.js"
+          ]
+        },
+        "preview": "web",
+        "playtest": "web"
+      }
+    ],
+    "panels": [
+      {
+        "id": "characters",
+        "title": "%panel.title%",
+        "icon": "./assets/characters-icon.svg",
+        "area": "center",
+        "entry": "./panel/index.html",
+        "when": "project.type == 'ohmygame/galgame:galgame'"
+      },
+      {
+        "id": "story",
+        "title": "%storyPanel.title%",
+        "icon": "./assets/story-icon.svg",
+        "area": "center",
+        "entry": "./panel/story.html",
+        "when": "project.type == 'ohmygame/galgame:galgame'"
+      }
+    ]
+  }
+}

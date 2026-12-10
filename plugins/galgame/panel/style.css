@@ -1,0 +1,391 @@
+/* The Characters panel: list | stage | inspector, filling the panel edge to
+   edge like the app's own Game and Canvas panels. Edges line up with the
+   panel's tab strip (panel-layout.css): a selected row's grey starts 8px in,
+   as a tab's does, and its picture 20px in, under a tab's icon.
+
+   The page itself is the one thing that scrolls: the list and stage stay put
+   while the inspector runs on, so the wheel works wherever the pointer is and
+   there's one scrollbar, the browser's own. */
+body {
+  /* plugin-ui.css pads a page for a centred column; this one fills the panel. */
+  padding: 0;
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) minmax(280px, 340px);
+  grid-template-areas: "list stage inspector";
+  align-items: start;
+  min-height: 100vh;
+}
+.cast-list {
+  grid-area: list;
+}
+.stage {
+  grid-area: stage;
+}
+.inspector {
+  grid-area: inspector;
+}
+/* The list ---------------------------------------------------------------- */
+
+.cast-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2);
+  position: sticky;
+  top: 0;
+  max-height: 100vh;
+  overflow-y: auto;
+}
+.group-label {
+  padding: var(--space-4) var(--space-2) var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+.cast-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  color: var(--color-text-secondary);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+/* As the panel's tabs: grey text, a step of grey on hover, a firmer one when chosen. */
+.cast-item:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+.cast-item.selected {
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+.cast-item:focus-visible,
+.btn:focus-visible,
+.chip:focus-visible,
+.quiet:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.cast-item.add {
+  margin-top: var(--space-2);
+  color: var(--color-text-secondary);
+}
+.cast-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portrait {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--who) 22%, var(--color-surface));
+  color: var(--who);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.portrait.plus {
+  background: var(--color-hover);
+  color: var(--color-text-secondary);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-regular);
+}
+.found {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.found-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  min-height: 32px;
+  font-size: var(--text-sm);
+}
+.found-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The stage ----------------------------------------------------------------- */
+
+.stage {
+  position: sticky;
+  top: var(--space-2);
+  height: calc(100vh - 2 * var(--space-2));
+  min-width: 0;
+  margin: var(--space-2) 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--color-stage);
+}
+.stage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.stage-note {
+  position: absolute;
+  inset: auto 0 var(--space-4);
+  padding: 0 var(--space-4);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+.stage-note:only-child {
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* The inspector ----------------------------------------------------------- */
+
+.inspector {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-2) var(--space-2) var(--space-6) var(--space-4);
+}
+.saved-note {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-tertiary);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--color-border);
+}
+.row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+.row:first-child {
+  border-top: 0;
+}
+.row-label {
+  padding-top: 5px;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+.row-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.text {
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+.quiet {
+  font-size: var(--text-sm);
+  color: var(--color-text-tertiary);
+  border-radius: var(--radius-sm);
+}
+
+/* Expressions: one is chosen at a time. */
+.chips,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.chip,
+.btn {
+  height: 26px;
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  color: var(--color-text);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
+}
+.chip {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+.chip:hover {
+  background: var(--color-hover);
+}
+.chip.on {
+  color: var(--omg-accent, var(--color-accent));
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 14%, transparent);
+  box-shadow: none;
+  font-weight: var(--weight-medium);
+}
+.chip-note {
+  margin-left: 4px;
+  color: var(--color-text-tertiary);
+}
+/* Moves and the mouth: buttons that do something once. */
+.btn {
+  background: var(--color-hover);
+}
+.btn:hover {
+  background: var(--color-selected);
+}
+.btn.small {
+  height: 24px;
+}
+.chip:active,
+.btn:active {
+  transform: scale(0.97);
+}
+
+/* In the story */
+.story {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.name-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+/* Level with the name's box, under its label, whatever hint or error shows below. */
+.name-row .color {
+  margin-top: 22px;
+}
+.name-row omg-input {
+  flex: 1;
+  min-width: 0;
+}
+.color {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+.color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.color::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+/* No characters yet */
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip:active,
+  .btn:active {
+    transform: none;
+  }
+}
+
+/* Narrower: the list runs along the top, the stage and inspector share the rest. */
+@media (max-width: 1000px) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    grid-template-rows: var(--list-height) auto;
+    grid-template-areas: "list list" "stage inspector";
+    --list-height: 52px;
+  }
+  /* The list runs along the top and stays there, over the inspector as it
+     scrolls by. */
+  .cast-list {
+    z-index: 1;
+    flex-direction: row;
+    align-items: center;
+    height: var(--list-height);
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 var(--space-2);
+    background: var(--color-surface); /* the panel's own, under the app's tab strip */
+    scrollbar-width: none;
+  }
+  .cast-list .group-label {
+    padding: 0 var(--space-1) 0 var(--space-3);
+    white-space: nowrap;
+  }
+  .cast-item,
+  .cast-item.add {
+    flex: none;
+    margin-top: 0;
+  }
+  .stage {
+    top: calc(var(--list-height) + var(--space-2));
+    height: calc(100vh - var(--list-height) - 2 * var(--space-2));
+    margin: var(--space-2) 0 var(--space-2) var(--space-2);
+  }
+  .found {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+/* Narrowest: one column. */
+@media (max-width: 600px) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(300px, 50vh) auto;
+    grid-template-areas: "list" "stage" "inspector";
+  }
+  /* One column: everything scrolls by together. */
+  .cast-list,
+  .stage {
+    position: relative;
+    top: auto;
+  }
+  .stage {
+    height: auto;
+    align-self: stretch;
+    margin: var(--space-2);
+  }
+  .inspector {
+    padding-left: var(--space-2);
+  }
+}

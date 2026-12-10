@@ -1,0 +1,80 @@
+{
+  "credit": "角色：LivLiv（livliv.ai）",
+  "characters": [
+    {
+      "id": "k01",
+      "name": "Sena",
+      "fullBody": false
+    },
+    {
+      "id": "k02",
+      "name": "Elio",
+      "fullBody": false
+    },
+    {
+      "id": "v05",
+      "name": "Lilith",
+      "fullBody": false
+    },
+    {
+      "id": "v03",
+      "name": "Mira",
+      "fullBody": false
+    },
+    {
+      "id": "d01",
+      "name": "Yui",
+      "fullBody": false
+    },
+    {
+      "id": "v04",
+      "name": "Kai",
+      "fullBody": false
+    },
+    {
+      "id": "s01",
+      "name": "Hana",
+      "fullBody": false
+    },
+    {
+      "id": "v07",
+      "name": "Stella",
+      "fullBody": false
+    },
+    {
+      "id": "char06",
+      "name": "Aoi",
+      "fullBody": false
+    },
+    {
+      "id": "char07",
+      "name": "Sora",
+      "fullBody": false
+    },
+    {
+      "id": "d02",
+      "name": "Leo",
+      "fullBody": false
+    },
+    {
+      "id": "f05",
+      "name": "Tsubaki",
+      "fullBody": true
+    },
+    {
+      "id": "f06",
+      "name": "Neve",
+      "fullBody": true
+    },
+    {
+      "id": "f07",
+      "name": "Juno",
+      "fullBody": true
+    },
+    {
+      "id": "f08",
+      "name": "Viola",
+      "fullBody": true
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "my-galgame",
+  "title": "放学后的天台",
+  "subtitle": "After School",
+  "language": "auto",
+  "orientation": "landscape",
+  "story": ["story/main.gal"],
+  "start": "classroom",
+  "vars": {
+    "affinity.sena": 0
+  },
+  "titleBackground": "rooftop.svg",
+  "titleLight": "sunset",
+  "titleWeather": "petals",
+  "credits": ["角色：LivLiv（livliv.ai）"]
+}
