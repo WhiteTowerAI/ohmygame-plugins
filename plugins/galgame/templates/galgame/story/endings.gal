@@ -1,0 +1,137 @@
+# 第四幕：五重结局 —— 破晓与永夜的终局裁决
+
+=== scene: ending_dawn ===
+@bgm witch_trial.mp3 volume=0.9 fade=300
+@se shatter.wav
+@flash color=#fff0f6 duration=650
+@shake strength=1.2 duration=550
+@banner "全员共犯 · 轰碎结界" sub="ALL ACCOMPLICES · BREAK THE BARRIER" color="#f5c969" duration=1500
+希罗: 我拒绝把任何同伴献祭给这种吃人的沙漏！
+希罗: 听好了，白鸦典律——切开天窗的是莉莉丝，隐匿十秒的是夜羽，震碎沙漏的是艾玛，而策划一切的主谋是我！
+希罗: 要判就判我们全员皆为叛徒魔女——看你的破天平装不装得下五份罪名！
+@expr 艾玛 shy
+艾玛: 希罗……？！你疯了吗，天平会连你一起反噬的！
+@expr 莉莉丝 smile
+@act 莉莉丝 tilt
+莉莉丝: 哈！哈哈哈哈！漂亮！本小姐等这句掀桌子的判词等一整晚了！
+@expr 夜羽 smile
+夜羽: ……罪名均摊，唯一真凶判定逻辑死锁。很漂亮的绝杀。
+典律之声: 【严重错误——裁决目标溢出！天平载荷崩解，钟塔核心出现裂缝——！】
+@hide 莉莉丝 fade=150
+@hide 夜羽 fade=150
+@show 米拉 pos=right expr=smile fit=knee fade=250
+@act 米拉 hop
+米拉: 哇啊啊！头顶的大钟裂开啦！米拉也把星光全砸上去，轰飞它吧！
+@move 艾玛 pos=left duration=300
+@show 莉莉丝 pos=center expr=smile fit=knee fade=250
+@se chime.wav
+@flash color=#fff6db duration=1200
+: 绯红荆棘、静默时计、流彩星光与星轨冰华化作四道洪流，正面贯穿了停摆零点的巨钟！
+@bgm dawn_break.mp3 volume=0.85 fade=900
+@hide 艾玛 fade=250
+@hide 莉莉丝 fade=250
+@hide 米拉 fade=250
+@hud place="破晓钟塔露台" time="00:01"
+@bg dawn_tower light=sunset fade=1200 wait
+@weather petals amount=0.9
+@show 艾玛 pos=center expr=smile fit=whole fade=500
+: 虚假的永夜像琉璃穹顶般轰然崩塌，咸湿温暖的破晓海风第一次灌满了钟塔露台。
+艾玛[smile]: 快看呀，希罗……卡在零点的指针，终于跨过去走到黎明了！
+希罗: 嗯。一个人的记忆都没少，一个人也没有被落下。
+@show 艾玛 pos=center expr=shy fit=frame fade=350
+@act 艾玛 hop
+艾玛[shy]: 那么记录官大人……走出钟楼后的第一页，要从共犯魔女们的新生开始写起哦。
+@end dawn title="真结局 · 共犯魔女们的破晓"
+
+=== scene: ending_midnight ===
+@bgm clocktower_box.mp3 volume=0.75 fade=500
+@se chime.wav
+@hide 莉莉丝 fade=200
+@hide 夜羽 fade=200
+@show 艾玛 pos=center expr=sad fit=frame fade=250
+@camera zoom=1.12 target=艾玛 duration=600
+希罗: 典律之声，改写判词吧。指使艾玛击碎沙漏的幕后真凶——是记录官希罗。
+@act 艾玛 shake
+艾玛[sad]: 不要——！希罗快住口！典律真的会把诅咒烙在你身上的！
+希罗: 我本来就是零点要被抹消的祭品。与其忘掉你苟活出去，不如拉着你一起卡住这颗秒针。
+@flash color=#c792f5 duration=800
+典律之声: 【主从共犯锁定。裁决进入死循环，钟楼时间将永世停驻于零点前一秒。】
+@camera reset
+@hud place="停摆的雪夜回廊" time="23:59"
+@bg corridor light=night fade=900 wait
+@weather snow amount=0.75
+@show 艾玛 pos=center expr=smile fit=whole fade=450
+: 沉睡的同伴们被结界送往了黎明彼岸，唯有我和艾玛留在了漫天星雪的长廊里。
+艾玛[smile]: ……世上怎么会有这么笨的记录官。明明我是为了放你自由才当魔女的。
+希罗: 有艾玛在的地方，就不算牢笼。
+@show 艾玛 pos=center expr=shy fit=frame fade=300
+艾玛[shy]: 既然零点永远不会敲响……那往后数不清的夜晚，你都要听我讲故事才行哦。
+@end midnight title="羁绊结局 · 停摆十二点的共犯"
+
+=== scene: ending_watch ===
+@bgm stop fade=400
+@bgs ticking.mp3 volume=0.5 fade=400
+@se gavel.wav
+@flash color=#63a4f5 duration=600
+典律之声: 【落槌生效。裁定叛徒魔女——钟塔守夜人，夜羽。】
+@hide 莉莉丝 fade=200
+@move 艾玛 pos=left duration=300
+@show 夜羽 pos=center expr=smile fit=frame fade=300
+@expr 艾玛 sad
+@act 艾玛 shake
+艾玛: 不要啊希罗！快撤回判词！夜羽只是为了替我拖延时间才——
+@look 夜羽 艾玛
+夜羽[smile]: 已经落槌了，艾玛。别让我借给你的十秒钟白费。
+: 幽蓝的法则锁链缠上夜羽手腕，她摘下停摆的银怀表，轻轻按进我的掌心。
+@look 夜羽 player
+夜羽: 往后报时的差事，就移交记录官了。[wait=350]替我照顾好那个爱哭鬼。
+@hide 夜羽 fade=900
+@bgs stop fade=600
+@bg corridor light=rain fade=900 wait
+@weather rain amount=0.9
+: 结界散去后下起了冷雨。所有人都保住了记忆，唯独再也没人见过那位准时的守夜人。
+: 我掌心里的银怀表，永远停在了十一点五十四分五十秒。
+@end watch title="苦涩结局 · 替罪羊的怀表"
+
+=== scene: ending_thorns ===
+@bgm stop fade=300
+@se gavel.wav
+@flash color=#e85d88 duration=600
+@shake strength=1.0 duration=500
+典律之声: 【落槌生效。被指认者：莉莉丝。——核验结果：伪证误判！】
+@show 莉莉丝 pos=center expr=angry fit=frame fade=250
+莉莉丝: 哈……我就知道，把性命交到只看表象的蠢货手里会是这种下场！
+@expr 艾玛 sad
+艾玛: 等等！不是莉莉丝，打碎沙漏的人明明是我——快停下啊！
+典律之声: 【终局裁决不可逆转。全员记忆清零程序，即刻执行。】
+@hide 莉莉丝 fade=350
+@hide 艾玛 fade=350
+@hide 米拉 fade=350
+@bg corridor light=dusk fade=1000 wait
+@weather snow amount=1
+: 纯白的雾霭吞没了审判庭。对面的少女们哭喊着向我伸出手，可我连她们的名字都想不起来了。
+: 怀里的记录簿只剩空白的纸页。我是谁……为什么会站在这座钟楼里呢？
+@end thorns title="坏结局 · 荆棘与空白的误判"
+
+=== scene: ending_sacrifice ===
+@bgm clocktower_box.mp3 volume=0.7 fade=500
+@se gavel.wav
+@flash color=#c792f5 duration=700
+希罗: ……记录官希罗，在此宣判。毁坏星辰沙漏的叛徒魔女，是星野艾玛。
+@hide 莉莉丝 fade=250
+@hide 夜羽 fade=250
+@show 艾玛 pos=center expr=smile fit=frame fade=300
+@camera zoom=1.12 target=艾玛 duration=600
+艾玛: ……谢谢你，希罗。能由你亲口为我落槌，我一点都不害怕了。
+典律之声: 【真凶伏法。白鸦结界解除，其余人员记忆保全；叛徒魔女将永驻塔芯代偿圣物。】
+希罗: 等我，艾玛！我一定会从外面找到劈开这座钟塔的办法，回来接你！
+@act 艾玛 nod
+艾玛[shy]: 嗯，不管过去多少个午夜我都会等你的……绝对、绝对不要忘了我哦。
+@hide 艾玛 fade=1000
+@camera reset
+@bgm dawn_break.mp3 volume=0.6 fade=900
+@bg dawn_tower light=dusk fade=1100 wait
+@weather petals amount=0.4
+: 破晓的海风吹开了钟楼大门，我的记忆完好无损，胸口却像被挖走了一角。
+: 我翻开记录簿的第一页，一笔一划写下了那个绝不允许遗忘的名字。
+@end sacrifice title="普通结局 · 独留钟塔的星光"

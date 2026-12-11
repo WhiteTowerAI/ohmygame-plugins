@@ -85,10 +85,24 @@ for (const [i, c] of (castFile.characters ?? []).entries()) {
   if (problem) error("characters.json", 0, `character ${i + 1}${name ? ` (${name})` : ""} ${NAME_PROBLEMS[problem]}`);
   seen.push(name);
 }
+function spritesOf(c) {
+  const map = {};
+  if (c?.sprite && typeof c.sprite === "string") map.default = c.sprite;
+  if (c?.sprites && typeof c.sprites === "object") {
+    for (const [k, v] of Object.entries(c.sprites)) {
+      if (k && typeof v === "string" && v) map[k] = v;
+    }
+  }
+  return map;
+}
+
 const cast = castOf(castFile);
 for (const [name, c] of Object.entries(cast)) {
   c.expressions = [];
   if (c.fit && !FITS.includes(c.fit)) error("characters.json", 0, `${name}: there's no framing "${c.fit}" (${FITS.join(", ")})`);
+  const sprites = spritesOf(c);
+  const spriteEntries = Object.entries(sprites);
+  c.hasVisual = Boolean(c.model || spriteEntries.length);
   if (c.model) {
     if (!exists(c.model)) error("characters.json", 0, `${name}: model ${c.model} is missing`);
     else {
@@ -98,6 +112,11 @@ for (const [name, c] of Object.entries(cast)) {
         error("characters.json", 0, `${name}: ${c.model} ${e.message}`);
       }
     }
+  } else if (spriteEntries.length) {
+    for (const [key, file] of spriteEntries) {
+      if (!exists(file)) error("characters.json", 0, `${name}: sprite "${key}" (${file}) is missing`);
+    }
+    c.expressions = Object.keys(sprites).filter((k) => k !== "default" && k !== "neutral");
   }
 }
 const names = new Set(Object.keys(cast));
@@ -135,7 +154,7 @@ const checkTarget = (s, target) => {
 };
 const checkExpr = (s, who, expr) => {
   const c = cast[who];
-  if (!c || !c.model || !expr || expr === "neutral") return;
+  if (!c || !c.hasVisual || !expr || expr === "neutral" || expr === "default") return;
   if (c.expressions.length && !c.expressions.includes(expr)) error(s.file, s.line, `${who} has no expression "${expr}" (has: neutral, ${c.expressions.join(", ")})`);
 };
 const checkFile = (s, folder, id, ext) => {
@@ -180,7 +199,7 @@ for (const id of story.order) {
       const who = s.args[0];
       if (CHARACTER_COMMANDS.includes(s.name)) {
         if (!cast[who]) error(s.file, s.line, `"${who}" isn't in characters.json`);
-        else if (!cast[who].model) error(s.file, s.line, `"${who}" has no model in characters.json, so it can't be on stage`);
+        else if (!cast[who].hasVisual) error(s.file, s.line, `"${who}" has no model or sprites in characters.json, so it can't be on stage`);
       }
       if (s.name === "show") (shown.add(who), checkExpr(s, who, s.opts.expr));
       if (s.name === "expr") checkExpr(s, who, s.args[1]);
@@ -191,10 +210,12 @@ for (const id of story.order) {
       if (s.name === "act" && !["nod", "shake", "tilt", "hop", "shy"].includes(s.args[1])) error(s.file, s.line, `there's no action "${s.args[1]}" (nod, shake, tilt, hop, shy)`);
       if (s.name === "bg") checkFile(s, "bg", s.args[0], ".webp");
       if (s.name === "cg") checkFile(s, "cg", s.args[0], ".webp");
+      if (s.name === "inspect" && s.args[0] !== "off") checkFile(s, "cg", s.args[0], ".webp");
+      if (s.name === "clue" && s.opts.img) checkFile(s, "cg", s.opts.img, ".webp");
       if (s.name === "bgm" || s.name === "bgs" || s.name === "se") checkFile(s, s.name, s.args[0], ".mp3");
       if (s.name === "light" && !["day", "sunset", "dusk", "night", "indoor", "rain", "none"].includes(s.args[0])) error(s.file, s.line, `there's no light "${s.args[0]}" (day, sunset, dusk, night, indoor, rain, none)`);
       if (s.name === "bg" && s.opts.light && !["day", "sunset", "dusk", "night", "indoor", "rain", "none"].includes(s.opts.light)) error(s.file, s.line, `there's no light "${s.opts.light}"`);
-      if (s.name === "weather" && !["petals", "rain", "snow", "off"].includes(who)) error(s.file, s.line, `there's no weather "${who}" (petals, rain, snow, off)`);
+      if (s.name === "weather" && !["petals", "rain", "snow", "embers", "off"].includes(who)) error(s.file, s.line, `there's no weather "${who}" (petals, rain, snow, embers, off)`);
     }
   }
 }
@@ -220,7 +241,7 @@ while (queue.length) {
 for (const id of story.order) if (!reach.has(id)) warn(story.scenes[id].file, story.scenes[id].line, `nothing leads to scene "${id}"`);
 const ends = story.order.flatMap((id) => story.scenes[id].steps.filter((s) => s.t === "end").map((s) => s.id));
 
-for (const id of Object.keys(cast)) if (cast[id].model && !shown.has(id)) warn("characters.json", 0, `${id} is never shown with @show`);
+for (const id of Object.keys(cast)) if (cast[id].hasVisual && !shown.has(id)) warn("characters.json", 0, `${id} is never shown with @show`);
 
 const out = [];
 out.push(`${story.order.length} scenes, ${ends.length} ending${ends.length === 1 ? "" : "s"}${ends.length ? ` (${[...new Set(ends)].join(", ")})` : ""}, ${Object.keys(cast).length} characters`);

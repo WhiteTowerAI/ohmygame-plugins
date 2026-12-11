@@ -1,15 +1,66 @@
 {
   "characters": [
     {
-      "name": "濑名",
-      "model": "characters/sena.livliv",
-      "color": "#e7799b",
-      "persona": "高二学妹，文学部唯一的部员。内向，说话常带省略号，鼓起勇气时会突然很直接。喜欢黄昏和旧书。"
+      "name": "艾玛",
+      "model": "characters/emma.livliv",
+      "color": "#a892f5",
+      "fit": "knee",
+      "scale": 0.9,
+      "y": -0.02,
+      "ttsVoice": "Tingting",
+      "ttsPitch": 1.07,
+      "ttsRate": 0.96,
+      "persona": "银发雪饰的庭院优等生，固有魔法「星轨回响」，能回溯器物三分钟内的残影，施法后指尖会凝结六角寒霜。语气温柔克制，总在第一时间维护同伴，隐瞒秘密时会移开视线把手指藏进毛衣袖口。"
     },
     {
-      "name": "我",
-      "color": "#6b8fd6",
-      "persona": "主角，高三，回家部。"
+      "name": "莉莉丝",
+      "model": "characters/lilith.livliv",
+      "color": "#e85d88",
+      "fit": "knee",
+      "scale": 0.9,
+      "y": -0.02,
+      "ttsVoice": "Tingting",
+      "ttsPitch": 0.96,
+      "ttsRate": 1.05,
+      "persona": "紫发挑染、穿黑皮衣的叛逆少女，固有魔法「绯红荆棘」，能操控荆棘切割玻璃或封锁门窗。说话毒舌短促、习惯用反问句刺破虚伪，实则极重义气，答应替人保密就绝不松口。"
+    },
+    {
+      "name": "夜羽",
+      "model": "characters/yoha.livliv",
+      "color": "#55b89a",
+      "fit": "knee",
+      "scale": 0.9,
+      "y": -0.02,
+      "ttsVoice": "Tingting",
+      "ttsPitch": 0.9,
+      "ttsRate": 0.94,
+      "persona": "薄荷绿短发、别着扳手发卡的钟楼机关师与守夜人，固有魔法「静默时计」，能让五米内的声响凝滞十秒后再炸开。说话像齿轮报时一样极简精准，甘愿为同伴冷静赴死。"
+    },
+    {
+      "name": "米拉",
+      "model": "characters/mira.livliv",
+      "color": "#e66c55",
+      "fit": "knee",
+      "scale": 0.9,
+      "y": -0.02,
+      "ttsVoice": "Tingting",
+      "ttsPitch": 1.12,
+      "ttsRate": 1.08,
+      "persona": "红发高马尾、戴星形发卡的直率少女，固有魔法「星火幻彩」。语速快、感叹号密集、常自称“米拉”，极度害怕被抹去记忆，陷入恐慌时会急着抓人定罪。"
+    },
+    {
+      "name": "希罗",
+      "color": "#7da2e8",
+      "tts": false,
+      "persona": "主角，魔力全院最弱却洞察入微的“记录官”。说话冷峻简练，擅长从物证痕迹与证词时间差里一击致命。"
+    },
+    {
+      "name": "典律之声",
+      "color": "#deb868",
+      "ttsVoice": "Tingting",
+      "ttsPitch": 0.84,
+      "ttsRate": 0.92,
+      "persona": "白鸦钟楼上空冰冷无情的结界意志，只负责倒计时与审判裁决。"
     }
   ]
 }

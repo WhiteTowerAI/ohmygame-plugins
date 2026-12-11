@@ -1,0 +1,352 @@
+{
+  "id": "witch-trial-media",
+  "version": 2,
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "nodes": [
+    {
+      "id": "doc-guide",
+      "type": "document",
+      "position": {
+        "x": 40,
+        "y": 80
+      },
+      "width": 440,
+      "height": 680,
+      "title": "生图与配音替换指南",
+      "description": "说明如何一键生成 5 张统一画风的 16:9 背景、1 张事件 CG 以及角色 TTS 语音并替换进剧本。",
+      "data": {
+        "documentId": "art-and-voice-guide"
+      }
+    },
+    {
+      "id": "bg-courtroom",
+      "type": "image",
+      "position": {
+        "x": 560,
+        "y": 80
+      },
+      "title": "风格母版｜魔女审判庭 (courtroom.webp)",
+      "description": "主视觉基准节点：先生成本张背景确立哥特悬疑光影与笔触，其余场景将引用此节点保持画风统一。导出至 assets/bg/courtroom.webp。",
+      "data": {
+        "prompt": "Masterpiece 2D anime visual novel background art, Type-Moon Witch on the Holy Night and Makoto Shinkai inspired atmospheric lighting, circular underground Gothic witch trial courtroom inside an ancient clocktower, dark obsidian stone pillars, glowing violet and antique rose-gold magic runes, a colossal ornate golden clockface suspended high above stopped just before 12:00 midnight, wooden judgement podiums arranged in an arc, balanced eye-level camera, dark uncluttered center floor space reserved for foreground character sprites, rich chiaroscuro depth, ultra-detailed anime background painting, no humans, no characters, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [],
+        "assetId": "51a03aab-002f-466d-be70-a3c118121612"
+      }
+    },
+    {
+      "id": "bg-greenhouse",
+      "type": "image",
+      "position": {
+        "x": 1120,
+        "y": 80
+      },
+      "title": "背景 02｜月光温室案发现场 (greenhouse.webp)",
+      "description": "第一幕开场与搜证主场景，引用审判庭母版保持统一哥特动画光影。导出至 assets/bg/greenhouse.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel art style, brushwork, and lighting quality of the reference image. Interior of a grand Gothic wrought-iron glass conservatory greenhouse at midnight, bioluminescent pale-blue moonflowers blooming along stone beds, one high glass skylight panel shattered open to a snowy indigo night sky above, a central white marble relic pedestal under a shaft of cold silver moonlight, dark clean center floor for character staging, balanced eye-level composition, no humans, no characters, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "815c59e8-a043-4f16-88d0-61605572526b"
+      }
+    },
+    {
+      "id": "bg-corridor",
+      "type": "image",
+      "position": {
+        "x": 1120,
+        "y": 500
+      },
+      "title": "背景 03｜白鸦钟楼回廊 (corridor.webp)",
+      "description": "不在场证明搜证与停摆雪夜结局背景。导出至 assets/bg/corridor.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel art style and gothic lighting of the reference image. Long vaulted Gothic stone cloister corridor inside a clocktower at midnight, tall pointed stained-glass lancet windows on one side letting in icy blue moonlight with snow drifting outside, a massive brass clock pendulum and gears visible in the distant archway, polished dark stone floor with soft reflections, eye-level perspective, clean center space for character sprites, no humans, no characters, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "bfdfcd28-295f-4cbf-a7e0-b1396de9a9f0"
+      }
+    },
+    {
+      "id": "bg-archive",
+      "type": "image",
+      "position": {
+        "x": 1680,
+        "y": 80
+      },
+      "title": "背景 04｜旧书圣堂禁书库 (archive.webp)",
+      "description": "莉莉丝销毁《白鸦典律残卷》的禁书室背景。导出至 assets/bg/archive.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel art style and rich chiaroscuro lighting of the reference image. Towering octagonal Gothic forbidden archive library at night, floor-to-ceiling dark mahogany bookshelves, wrought-iron spiral balconies, warm flickering brass candelabra casting amber highlights against deep midnight-violet shadows, an ornate stone reading lectern in the middle ground holding an ancient parchment codex, eye-level camera, uncluttered dark center staging zone, no humans, no characters, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "1a52c9bd-ddc4-4b30-b20b-ee8c2d45c8a6"
+      }
+    },
+    {
+      "id": "bg-dawn-tower",
+      "type": "image",
+      "position": {
+        "x": 1680,
+        "y": 500
+      },
+      "title": "背景 05｜破晓钟塔露台 (dawn_tower.webp)",
+      "description": "真结局轰碎结界后的黎明海风露台背景。导出至 assets/bg/dawn_tower.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel painting style of the reference image, shifted to a breathtaking golden-rose daybreak palette. High open stone observation balcony atop a coastal Gothic clocktower at dawn, translucentviolet barrier shards dissolving into glowing sakura-pink and warm gold morning light, panoramic horizon over a sparkling calm sea below, gentle drifting petals in the breeze, eye-level visual novel finale composition, clean center standing space, no humans, no characters, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "16d44929-de35-43f1-8e59-ed8604f73e86"
+      }
+    },
+    {
+      "id": "cg-hourglass",
+      "type": "image",
+      "position": {
+        "x": 1120,
+        "y": 920
+      },
+      "title": "事件 CG｜碎裂的星辰沙漏 (hourglass.webp)",
+      "description": "开场爆裂与法庭举证关键特写 CG（含外翻断口、绯红荆棘与底座内侧六角星屑冰霜三大伏笔）。导出至 assets/cg/hourglass.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel art style and dramatic lighting of the reference image. Dramatic close-up event CG on a dark marble altar: an intricate antique rose-gold and crystal hourglass shattered cleanly across the waist, luminous starry blue sand spilling across the dark stone like a miniature galaxy, thorny dark-crimson magic vines coiled around the outer brass pillars, and delicate crystalline hexagonal ice frost coating the inner metal base rim, high-contrast gothic mystery lighting, no humans, no hands, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "3d8d767d-f153-4e0b-901c-b09594a167b7"
+      }
+    },
+    {
+      "id": "cg-sleeve-grab",
+      "type": "image",
+      "position": {
+        "x": 560,
+        "y": 920
+      },
+      "title": "特写插图｜艾玛攥紧衣袖 (sleeve_grab.webp)",
+      "description": "序章艾玛用冰冷指尖攥住希罗衣袖时的画中画特写插图。导出至 assets/cg/sleeve_grab.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel painting style and midnight gothic lighting of the reference image. Emotional close-up insert illustration of a delicate pale anime girl's trembling hand tightly clutching the dark navy-and-gold cuff of a gothic coat sleeve, faint translucent ice-crystal frost mist curling around her fingertips under cold silver moonlight, soft bokeh glowing blue moonflowers in the dark background, dramatic shallow depth of field, no face, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "e264cd0d-0c10-4829-b190-3aa2303412a0"
+      }
+    },
+    {
+      "id": "cg-silver-watch",
+      "type": "image",
+      "position": {
+        "x": 560,
+        "y": 1320
+      },
+      "title": "特写插图｜夜羽的静默怀表 (silver_watch.webp)",
+      "description": "搜证与第二轮辩驳的画中画证物特写。导出至 assets/cg/silver_watch.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel art style and gothic lighting of the reference image. Dramatic close-up evidence illustration of an ornate antique silver gothic pocket watch resting on dark velvet and stone, its engraved lid flipped open showing delicate clock hands stopped at 11:54:50, luminous sapphire-blue concentric magic ripples radiating outward like frozen soundwaves, moonlight glint on silver filigree, no humans, no text.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "10214eff-9227-49c4-b102-f6b093f8e0b0"
+      }
+    },
+    {
+      "id": "cg-burnt-pact",
+      "type": "image",
+      "position": {
+        "x": 1120,
+        "y": 1320
+      },
+      "title": "特写插图｜焦黑的典律残卷 (burnt_pact.webp)",
+      "description": "旧书圣堂抢下的禁书残页画中画特写。导出至 assets/cg/burnt_pact.webp。",
+      "data": {
+        "prompt": "Match the exact 2D anime visual novel art style and warm candlelight chiaroscuro of the reference image. Dramatic close-up evidence illustration of a half-burnt ancient parchment manuscript page lying on a dark carved stone lectern, glowing embers along the charred curled edges, arcane crimson ink diagrams of an hourglass and a midnight clockface illuminated by flickering brass candlelight, gothic mystery atmosphere, no readable text, no hands.",
+        "params": {
+          "resolution": "2K",
+          "aspectRatio": "16:9"
+        },
+        "images": [
+          {
+            "type": "node",
+            "nodeId": "bg-courtroom"
+          }
+        ],
+        "assetId": "5e67f8dd-668f-48d8-ab6b-0ad7143cb631"
+      }
+    },
+    {
+      "id": "bgm-trial-theme",
+      "type": "audio",
+      "position": {
+        "x": 1680,
+        "y": 920
+      },
+      "title": "配乐节点｜魔女审判高速辩驳曲 (witch_trial.mp3)",
+      "description": "可选：使用音乐生成模型替换为更高规格管弦哥特法庭曲，导出覆盖 assets/bgm/witch_trial.mp3。",
+      "data": {
+        "kind": "music",
+        "prompt": "High-stakes 152 BPM Gothic chamber orchestral courtroom cross-examination theme in D minor, urgent harpsichord ostinato, virtuosic solo violin, dramatic pipe organ chords and ticking clock percussion, anime mystery visual novel trial BGM, instrumental",
+        "params": {
+          "instrumental": true,
+          "loop": true
+        }
+      }
+    },
+    {
+      "id": "voice-emma-confession",
+      "type": "audio",
+      "position": {
+        "x": 2240,
+        "y": 80
+      },
+      "title": "角色配音｜艾玛法庭真相自白 (emma_confession.mp3)",
+      "description": "选择温柔清澈的少女音色生成后保存为 assets/voice/emma_confession.mp3，在 trial.gal 标注 voice=emma_confession 即可触发真实音频 FFT 对口型。",
+      "data": {
+        "kind": "speech",
+        "prompt": "真不愧是我最引以为傲的记录官呢，希罗。没错，是我干的……因为一旦零点钟声敲响，第一个变成空白人偶的人，就是魔力最弱的你啊！"
+      }
+    },
+    {
+      "id": "voice-lilith-rebuttal",
+      "type": "audio",
+      "position": {
+        "x": 2240,
+        "y": 360
+      },
+      "title": "角色配音｜莉莉丝傲娇反击 (lilith_rebuttal.mp3)",
+      "description": "选择锋利冷艳的少女御姐音色生成后保存为 assets/voice/lilith_rebuttal.mp3。",
+      "data": {
+        "kind": "speech",
+        "prompt": "闭嘴，蠢货！本小姐要是真凶，会蠢到把自己的绯红荆棘留在现场当签名吗？"
+      }
+    },
+    {
+      "id": "voice-yoha-alibi",
+      "type": "audio",
+      "position": {
+        "x": 2240,
+        "y": 640
+      },
+      "title": "角色配音｜夜羽冷静顶罪 (yoha_alibi.mp3)",
+      "description": "选择清冷克制的三无少女音色生成后保存为 assets/voice/yoha_alibi.mp3。",
+      "data": {
+        "kind": "speech",
+        "prompt": "不必再查了，记录官。十一点五十五分，砸碎星辰沙漏的人是我。请直接落槌吧。"
+      }
+    },
+    {
+      "id": "voice-mira-panic",
+      "type": "audio",
+      "position": {
+        "x": 2240,
+        "y": 920
+      },
+      "title": "角色配音｜米拉慌乱指认 (mira_panic.mp3)",
+      "description": "选择元气慌张的高音少女音色生成后保存为 assets/voice/mira_panic.mp3。",
+      "data": {
+        "kind": "speech",
+        "prompt": "抹、抹消全部记忆？！开什么玩笑——沙漏上缠着绯红荆棘，凶手肯定就是莉莉丝啊！"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-courtroom-greenhouse",
+      "source": "bg-courtroom",
+      "target": "bg-greenhouse"
+    },
+    {
+      "id": "edge-courtroom-corridor",
+      "source": "bg-courtroom",
+      "target": "bg-corridor"
+    },
+    {
+      "id": "edge-courtroom-archive",
+      "source": "bg-courtroom",
+      "target": "bg-archive"
+    },
+    {
+      "id": "edge-courtroom-dawn",
+      "source": "bg-courtroom",
+      "target": "bg-dawn-tower"
+    },
+    {
+      "id": "edge-courtroom-hourglass",
+      "source": "bg-courtroom",
+      "target": "cg-hourglass"
+    },
+    {
+      "id": "edge-courtroom-sleeve",
+      "source": "bg-courtroom",
+      "target": "cg-sleeve-grab"
+    },
+    {
+      "id": "edge-courtroom-watch",
+      "source": "bg-courtroom",
+      "target": "cg-silver-watch"
+    },
+    {
+      "id": "edge-courtroom-pact",
+      "source": "bg-courtroom",
+      "target": "cg-burnt-pact"
+    }
+  ]
+}

@@ -69,7 +69,7 @@ const store = {
   },
 };
 
-const config = Object.assign({ textSpeed: 45, autoDelay: 1200, bgm: 0.7, se: 0.8, voice: 1, skipUnread: false }, store.get("config", {}));
+const config = Object.assign({ textSpeed: 45, autoDelay: 1200, bgm: 0.7, se: 0.8, voice: 1, ttsEnabled: true, ttsRate: 1.0, skipUnread: false }, store.get("config", {}));
 const seen = new Set(store.get("seen", []));
 const endings = new Set(store.get("endings", []));
 let seenDirty = false;
@@ -95,16 +95,47 @@ screen.style.height = `${H}px`;
 const world = $("div", { class: "gal-world" });
 const bgA = $("div", { class: "gal-bg" });
 const bgB = $("div", { class: "gal-bg" });
+const bgWrap = $("div", { class: "gal-bg-wrap" }, bgA, bgB);
+const vignette = $("div", { class: "gal-vignette" });
 const charsLayer = $("div", { class: "gal-chars" });
+const fgRays = $("div", { class: "gal-fg-rays" });
 const tint = $("div", { class: "gal-tint" });
 const weatherCanvas = $("canvas", { class: "gal-weather", width: W, height: H });
-world.append(bgA, bgB, charsLayer, tint, weatherCanvas);
+world.append(bgWrap, vignette, fgRays, charsLayer, tint, weatherCanvas);
 const cgLayer = $("div", { class: "gal-cg" });
 const flashLayer = $("div", { class: "gal-flash" });
+const bannerSub = $("div", { class: "gal-banner-sub" });
+const bannerTitle = $("div", { class: "gal-banner-title" });
+const bannerEl = $("div", { class: "gal-banner" }, bannerSub, bannerTitle);
 const ui = $("div", { class: "gal-ui" });
 const overlay = $("div", { class: "gal-overlay" });
-screen.append(world, cgLayer, flashLayer, ui, overlay);
+screen.append(world, cgLayer, flashLayer, bannerEl, ui, overlay);
 root.append(screen);
+
+// Smooth 2.5D pointer parallax across background, characters, light rays, and particles.
+let targetPx = 0;
+let targetPy = 0;
+let curPx = 0;
+let curPy = 0;
+screen.addEventListener("pointermove", (e) => {
+  const rect = screen.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  targetPx = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 2, -1, 1);
+  targetPy = clamp(((e.clientY - rect.top) / rect.height - 0.5) * 2, -1, 1);
+});
+screen.addEventListener("pointerleave", () => {
+  targetPx = 0;
+  targetPy = 0;
+});
+(function parallaxTick() {
+  curPx += (targetPx - curPx) * 0.08;
+  curPy += (targetPy - curPy) * 0.08;
+  if (Math.abs(curPx) > 0.001 || Math.abs(curPy) > 0.001) {
+    world.style.setProperty("--px", curPx.toFixed(4));
+    world.style.setProperty("--py", curPy.toFixed(4));
+  }
+  requestAnimationFrame(parallaxTick);
+})();
 
 function fit() {
   const s = Math.min(root.clientWidth / W, root.clientHeight / H);
@@ -115,6 +146,32 @@ fit();
 
 const weather = new Weather(weatherCanvas);
 
+// HUD, picture-in-picture evidence inspect card, clue toast, and interactive scene hotspots.
+const hudPlace = $("span", { class: "gal-hud-place" });
+const hudTime = $("span", { class: "gal-hud-time" });
+const hudPill = $("div", { class: "gal-hud-pill" }, $("span", { class: "gal-hud-diamond" }), hudPlace, hudTime);
+const hudCluesBtn = $("button", { class: "gal-hud-clues empty", type: "button", onclick: (e) => (e.stopPropagation(), openClues()) });
+const hudEl = $("div", { class: "gal-hud" }, hudPill, hudCluesBtn);
+
+const inspectImg = $("div", { class: "gal-inspect-img" });
+const inspectLabel = $("div", { class: "gal-inspect-label" });
+const inspectDetail = $("div", { class: "gal-inspect-detail" });
+const inspectBadge = $("div", { class: "gal-inspect-badge" }, t.inspectHint ?? "");
+const inspectEl = $(
+  "div",
+  {
+    class: "gal-inspect",
+    onclick: (e) => {
+      e.stopPropagation();
+      inspectEl.classList.toggle("zoomed");
+    },
+  },
+  $("div", { class: "gal-inspect-view" }, inspectImg),
+  $("div", { class: "gal-inspect-meta" }, $("div", {}, inspectLabel, inspectDetail), inspectBadge),
+);
+const toastEl = $("div", { class: "gal-toast" });
+const hotspotsEl = $("div", { class: "gal-hotspots" });
+
 // Text box
 const nameEl = $("div", { class: "gal-name" });
 const textEl = $("div", { class: "gal-text" });
@@ -122,12 +179,13 @@ const nextEl = $("div", { class: "gal-next", "aria-hidden": "true" }, "▼");
 const quick = $("div", { class: "gal-quick" });
 const box = $("div", { class: "gal-box" }, nameEl, textEl, nextEl, quick);
 const menuEl = $("div", { class: "gal-menu" });
-ui.append(menuEl, box);
+ui.append(hudEl, toastEl, inspectEl, hotspotsEl, menuEl, box);
 
 const quickButtons = {};
 for (const [id, label] of [
   ["auto", t.auto],
   ["skip", t.skip],
+  ["clues", t.clues ?? "Clues"],
   ["log", t.log],
   ["save", t.save],
   ["load", t.load],
@@ -146,13 +204,16 @@ const state = {
   scene: undefined,
   pc: 0,
   vars: {},
-  stage: { bg: "", light: "", weather: "", bgm: "", bgs: "", cg: "", chars: {}, camera: null },
+  stage: { bg: "", light: "", weather: "", bgm: "", bgs: "", cg: "", inspect: null, hud: null, chars: {}, camera: null },
+  clues: [],
   log: [],
   mode: "title", // title | play | menu | ending
   auto: false,
   skip: false,
   hidden: false,
 };
+let pendingHotspots = [];
+let toastTimer = 0;
 let runToken = 0;
 let typing = null;
 let waitingVoice = false;
@@ -177,10 +238,168 @@ function positionX(pos) {
   return named[String(pos).replace(/[-_]/g, "")] ?? 0;
 }
 
+function spritesOf(info) {
+  const map = {};
+  if (info?.sprite && typeof info.sprite === "string") map.default = info.sprite;
+  if (info?.sprites && typeof info.sprites === "object") {
+    for (const [k, v] of Object.entries(info.sprites)) {
+      if (k && typeof v === "string" && v) map[k] = v;
+    }
+  }
+  return map;
+}
+
+function hasVisual(info) {
+  return Boolean(info?.model || Object.keys(spritesOf(info)).length);
+}
+
+function playSpriteAct(el, name, strength = 1) {
+  if (!el) return;
+  const s = clamp(Number(strength) || 1, 0.25, 1.5);
+  const frames = {
+    nod: [
+      { transform: "translate3d(0,0,0) rotate(0deg)" },
+      { transform: `translate3d(0,${Math.round(18 * s)}px,0) rotate(${(1.2 * s).toFixed(2)}deg)` },
+      { transform: "translate3d(0,0,0) rotate(0deg)" },
+    ],
+    shake: [
+      { transform: "translate3d(0,0,0)" },
+      { transform: `translate3d(${-Math.round(16 * s)}px,0,0)` },
+      { transform: `translate3d(${Math.round(16 * s)}px,0,0)` },
+      { transform: `translate3d(${-Math.round(9 * s)}px,0,0)` },
+      { transform: "translate3d(0,0,0)" },
+    ],
+    tilt: [
+      { transform: "rotate(0deg)" },
+      { transform: `rotate(${(5.5 * s).toFixed(2)}deg)` },
+      { transform: "rotate(0deg)" },
+    ],
+    hop: [
+      { transform: "translate3d(0,0,0) scale(1,1)" },
+      { transform: `translate3d(0,${-Math.round(34 * s)}px,0) scale(${(1 - 0.02 * s).toFixed(3)},${(1 + 0.03 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1,1)" },
+    ],
+    shy: [
+      { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
+      { transform: `translate3d(0,${Math.round(10 * s)}px,0) rotate(${(-3.2 * s).toFixed(2)}deg) scale(${(1 - 0.025 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
+    ],
+  }[name];
+  if (!frames) return;
+  el.animate(frames, { duration: name === "shake" ? 340 : 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+}
+
+function createSpriteActor(id, sprites) {
+  const wrap = $("div", { class: "gal-char gal-sprite" });
+  wrap.style.width = `${W}px`;
+  wrap.style.height = `${H}px`;
+  const imgA = $("img", { class: "gal-sprite-img", alt: id, decoding: "async" });
+  const imgB = $("img", { class: "gal-sprite-img", alt: id, decoding: "async" });
+  const anim = $("div", { class: "gal-sprite-anim" }, imgA, imgB);
+  const pos = $("div", { class: "gal-sprite-pos" }, anim);
+  wrap.append(pos);
+  charsLayer.append(wrap);
+
+  const fallback = sprites.default ?? Object.values(sprites)[0];
+  let front = imgA;
+  let currentSrc = "";
+  let voiceAudio = null;
+  const view = { x: 0, y: -0.04, zoom: 0.9, fit: "knee" };
+
+  const applyView = () => {
+    pos.style.transform = `translate3d(${(view.x * W * 0.5).toFixed(1)}px, ${(-view.y * H * 0.45).toFixed(1)}px, 0) scale(${view.zoom})`;
+  };
+
+  const setExpression = (expr) => {
+    const nextSrc = (expr && expr !== "neutral" ? sprites[expr] : null) ?? fallback;
+    if (!nextSrc || nextSrc === currentSrc) return;
+    const back = front === imgA ? imgB : imgA;
+    currentSrc = nextSrc;
+    back.src = nextSrc;
+    back.classList.add("shown");
+    front.classList.remove("shown");
+    front = back;
+  };
+
+  const speech = {
+    busy: false,
+    volume: 1,
+    unlock() {},
+    stop() {
+      if (voiceAudio) {
+        voiceAudio.pause();
+        voiceAudio = null;
+      }
+      this.busy = false;
+    },
+    say(url, { onEnd, onFail } = {}) {
+      this.stop();
+      const audio = new Audio(url);
+      audio.volume = clamp(this.volume, 0, 1);
+      voiceAudio = audio;
+      this.busy = true;
+      const done = (cb) => () => {
+        if (voiceAudio === audio) {
+          voiceAudio = null;
+          this.busy = false;
+        }
+        cb?.();
+      };
+      audio.onended = done(onEnd);
+      audio.onerror = done(onFail);
+      audio.play().catch(done(onFail));
+    },
+  };
+
+  const preload = Promise.all(
+    [...new Set(Object.values(sprites))].map(
+      (src) =>
+        new Promise((resolve) => {
+          const img = new Image();
+          img.onload = img.onerror = resolve;
+          img.src = src;
+        }),
+    ),
+  );
+  setExpression(null);
+  applyView();
+
+  return {
+    id,
+    type: "sprite",
+    canvas: wrap,
+    player: {
+      view,
+      setExpression,
+      act: (name, strength = 1) => playSpriteAct(anim, name, strength),
+      lookAt() {},
+      setAway() {},
+      setTuning() {},
+    },
+    applyView,
+    speech,
+    ready: preload,
+    x: 0,
+    shown: false,
+    talkUntil: 0,
+    talkPhase: 0,
+    talkLevel: 0,
+    talkVowel: 0,
+    talkVowelTarget: 0,
+  };
+}
+
 async function actor(id) {
   if (actors.has(id)) return actors.get(id);
   const info = cast[id];
-  if (!info?.model) return null;
+  if (!info) return null;
+  if (!info.model) {
+    const sprites = spritesOf(info);
+    if (!Object.keys(sprites).length) return null;
+    const a = createSpriteActor(id, sprites);
+    actors.set(id, a);
+    return a;
+  }
   const canvas = $("canvas", { class: "gal-char" });
   canvas.style.width = `${W}px`;
   canvas.style.height = `${H}px`;
@@ -193,11 +412,66 @@ async function actor(id) {
     canvas.remove();
     return null;
   }
-  const a = { id, canvas, player, speech: createSpeech(player), ready: null, x: 0, shown: false };
+  const a = {
+    id,
+    canvas,
+    player,
+    speech: createSpeech(player),
+    ready: null,
+    x: 0,
+    shown: false,
+    talkUntil: 0,
+    talkPhase: Math.random() * Math.PI * 2,
+    talkLevel: 0,
+    talkVowel: 0,
+    talkVowelTarget: 0,
+  };
+  // Procedural syllable lip-sync and expressive speaking body language whenever no recorded voice audio is active.
+  player.use({
+    order: 11,
+    update(frame) {
+      if (a.speech.busy) {
+        a.talkLevel = 0;
+        return;
+      }
+      const dt = Math.min(0.1, frame.dt || 1 / 60);
+      const active = a.shown && !state.skip && performance.now() < a.talkUntil;
+      let target = 0;
+      if (active) {
+        // Natural ~2.2 syllables/sec anime speech cadence with subtle breath pauses and varied aperture.
+        a.talkPhase += dt * 13.8;
+        const s = Math.sin(a.talkPhase);
+        const breath = Math.sin(a.talkPhase * 0.23) > -0.68 ? 1 : 0;
+        const amp = 0.48 + 0.26 * Math.sin(a.talkPhase * 0.41);
+        target = s > 0.08 && breath ? clamp(Math.pow(s, 0.9) * amp, 0, 0.78) : 0;
+      } else {
+        a.talkVowelTarget = 0;
+      }
+      a.talkLevel += (target - a.talkLevel) * Math.min(1, dt * (target > a.talkLevel ? 18 : 15));
+      a.talkVowel += (a.talkVowelTarget - a.talkVowel) * Math.min(1, dt * 10);
+      if (a.talkLevel > 0.01) {
+        frame.params.mouthOpen = Math.max(frame.params.mouthOpen, a.talkLevel);
+        frame.params.vowel = a.talkVowel;
+        const p = a.talkPhase;
+        const lvl = a.talkLevel;
+        frame.add({
+          angleX: Math.sin(p * 0.22) * 1.4 * lvl,
+          angleY: Math.sin(p * 0.35) * 1.5 * lvl,
+          angleZ: Math.cos(p * 0.26) * 1.0 * lvl,
+          bodyX: Math.sin(p * 0.2) * 0.6 * lvl,
+          browLY: Math.max(0, Math.sin(p * 0.32)) * 0.12 * lvl,
+          browRY: Math.max(0, Math.sin(p * 0.32)) * 0.12 * lvl,
+        });
+      }
+    },
+  });
   if (audioUnlocked) a.speech.unlock();
   a.ready = player
     .load(info.model)
-    .then((model) => (a.model = model))
+    .then((model) => {
+      a.model = model;
+      if (info.tuning && typeof info.tuning === "object") player.setTuning(info.tuning);
+    })
     .catch((error) => console.warn(`[galgame] ${id}: can't load ${info.model}`, error));
   actors.set(id, a);
   return a;
@@ -210,6 +484,7 @@ function placeActor(a, x, opts = {}) {
   a.player.view.y = Number(opts.y ?? info.y ?? -0.04);
   a.player.view.zoom = Number(opts.zoom ?? info.scale ?? 0.9);
   a.player.view.fit = opts.fit ?? info.fit ?? "knee";
+  a.applyView?.();
 }
 
 /** Points a character's eyes: at the player, away, left, right, at another character, or free to wander. */
@@ -247,13 +522,21 @@ function hideActor(id, fade = 300, instant = false) {
   delete state.stage.chars[id];
   if (!a) return;
   a.canvas.style.transition = instant ? "none" : `opacity ${fade}ms ease`;
-  a.canvas.classList.remove("shown", "dim");
+  a.canvas.classList.remove("shown", "dim", "speaking");
   a.shown = false;
+  a.talkUntil = 0;
   a.speech.stop();
 }
 
 function focus(who) {
-  for (const a of actors.values()) a.canvas.classList.toggle("dim", Boolean(who) && a.shown && a.id !== who && cast[who]?.model !== undefined);
+  const hasModel = Boolean(who) && hasVisual(cast[who]);
+  const glow = cast[who]?.color ?? "#c792f5";
+  for (const a of actors.values()) {
+    const isSpeaker = hasModel && a.shown && a.id === who;
+    a.canvas.classList.toggle("speaking", isSpeaker);
+    if (isSpeaker) a.canvas.style.setProperty("--who-glow", glow);
+    a.canvas.classList.toggle("dim", hasModel && a.shown && !isSpeaker);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +599,94 @@ function shake(strength = 1, duration = 400) {
 function flash(color = "#fff", duration = 400) {
   flashLayer.style.background = color;
   flashLayer.animate([{ opacity: 0.9 }, { opacity: 0 }], { duration, easing: "ease-out" });
+}
+
+function setInspect(id, opts = {}) {
+  const off = !id || id === "off";
+  state.stage.inspect = off ? null : { id, x: Number(opts.x ?? 50), y: Number(opts.y ?? 50), zoom: Number(opts.zoom ?? 1), label: opts.label ?? "", detail: opts.detail ?? "" };
+  inspectEl.classList.remove("zoomed");
+  if (off) {
+    inspectEl.classList.remove("shown");
+    return;
+  }
+  const cur = state.stage.inspect;
+  inspectImg.style.backgroundImage = `url("${asset("cg", cur.id, ".webp")}")`;
+  inspectImg.style.setProperty("--ix", `${cur.x}%`);
+  inspectImg.style.setProperty("--iy", `${cur.y}%`);
+  inspectImg.style.setProperty("--iz", String(cur.zoom));
+  inspectLabel.textContent = cur.label;
+  inspectDetail.textContent = cur.detail;
+  inspectDetail.style.display = cur.detail ? "" : "none";
+  inspectEl.classList.add("shown");
+}
+
+function setHud(opts = {}) {
+  if (!opts || opts.clear) {
+    state.stage.hud = null;
+    hudEl.classList.remove("shown");
+    return;
+  }
+  const prev = state.stage.hud ?? { place: "", time: "" };
+  const nextHud = { place: opts.place ?? prev.place, time: opts.time ?? prev.time };
+  state.stage.hud = nextHud;
+  hudPlace.textContent = nextHud.place;
+  hudTime.textContent = nextHud.time;
+  hudTime.style.display = nextHud.time ? "" : "none";
+  hudEl.classList.toggle("shown", Boolean(nextHud.place || nextHud.time));
+  renderHudClues();
+}
+
+function renderHudClues() {
+  const count = state.clues.length;
+  hudCluesBtn.textContent = `${t.clues ?? "Clues"} · ${count}`;
+  hudCluesBtn.classList.toggle("empty", count === 0);
+}
+
+function addClue(id, opts = {}, silent = false) {
+  if (!id) return;
+  const entry = {
+    id,
+    title: opts.title ?? id,
+    desc: opts.desc ?? "",
+    img: opts.img ?? "",
+    x: Number(opts.x ?? 50),
+    y: Number(opts.y ?? 50),
+    zoom: Number(opts.zoom ?? 1),
+  };
+  const idx = state.clues.findIndex((c) => c.id === id);
+  if (idx >= 0) state.clues[idx] = entry;
+  else state.clues.push(entry);
+  renderHudClues();
+  if (silent || state.skip) return;
+  const thumb = entry.img
+    ? $(
+        "div",
+        { class: "gal-toast-thumb" },
+        $("div", {
+          class: "gal-toast-thumb-img",
+          style: `background-image:url("${asset("cg", entry.img, ".webp")}");--ix:${entry.x}%;--iy:${entry.y}%;--iz:${entry.zoom}`,
+        }),
+      )
+    : undefined;
+  toastEl.replaceChildren(
+    thumb,
+    $("div", {}, $("div", { class: "gal-toast-tag" }, t.clueAdded ?? "Evidence Added"), $("div", { class: "gal-toast-title" }, entry.title), entry.desc ? $("div", { class: "gal-toast-desc" }, entry.desc) : undefined),
+  );
+  toastEl.classList.add("shown");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("shown"), 3400);
+}
+
+function showBanner(title, opts = {}) {
+  if (state.skip) return;
+  const dur = Number(opts.duration ?? 1300);
+  bannerSub.textContent = opts.sub ?? "";
+  bannerTitle.textContent = title ?? "";
+  bannerEl.style.setProperty("--banner-color", opts.color ?? "#df6c96");
+  bannerEl.style.setProperty("--banner-dur", `${dur}ms`);
+  bannerEl.classList.remove("active");
+  void bannerEl.offsetWidth;
+  bannerEl.classList.add("active");
 }
 
 // ---------------------------------------------------------------------------
@@ -383,17 +754,159 @@ function playVoice(who, id) {
   });
 }
 
+function hashString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+let bgmDuck = 1;
+function setBgmDuck(ducked) {
+  const nextDuck = ducked ? 0.55 : 1;
+  if (bgmDuck === nextDuck) return;
+  bgmDuck = nextDuck;
+  const bgm = channels.bgm;
+  if (bgm) ramp(bgm, Number(bgm.dataset.level) * config.bgm * bgmDuck, ducked ? 120 : 280);
+}
+
+// Real human TTS fallback via browser / OS Web Speech API when a line has no recorded .mp3 voice file.
+const speechApi = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
+let cachedVoices = [];
+let ttsToken = 0;
+let ttsMouthTimer = 0;
+
+function refreshVoices() {
+  if (!speechApi) return;
+  cachedVoices = speechApi.getVoices() ?? [];
+}
+if (speechApi) {
+  refreshVoices();
+  speechApi.addEventListener?.("voiceschanged", refreshVoices);
+}
+
+const FEMALE_VOICE_RE = /xiaoxiao|xiaoyi|huihui|yaoyao|tingting|meijia|sinji|yu-shu|lili|samantha|zira|aria|jenny|ava|allison|female/i;
+const MALE_VOICE_RE = /yunxi|yunjian|yunyang|yunxia|kangkang|yating|daniel|alex|david|guy|mark|male/i;
+
+function pickTtsVoice(who) {
+  if (!cachedVoices.length) refreshVoices();
+  if (!cachedVoices.length) return null;
+  const isZh = lang.startsWith("zh");
+  const mandarin = isZh ? cachedVoices.filter((v) => /^zh[-_]cn/i.test(v.lang || "")) : [];
+  const pool = mandarin.length ? mandarin : cachedVoices.filter((v) => (v.lang || "").toLowerCase().startsWith(isZh ? "zh" : "en"));
+  if (!pool.length) return cachedVoices[0] ?? null;
+  const info = cast[who] ?? {};
+  const wanted = String(info.ttsVoice || "").trim();
+  if (wanted) {
+    const lower = wanted.toLowerCase();
+    if (lower === "female" || lower === "male") {
+      const re = lower === "female" ? FEMALE_VOICE_RE : MALE_VOICE_RE;
+      const byGender = pool.filter((v) => re.test(v.name || ""));
+      if (byGender.length) {
+        const natural = byGender.find((v) => /natural|neural|enhanced|premium|online/i.test(v.name || ""));
+        return natural ?? byGender[0];
+      }
+    } else {
+      const match =
+        pool.find((v) => v.name === wanted) ??
+        pool.find((v) => v.name.toLowerCase().includes(lower)) ??
+        cachedVoices.find((v) => v.name.toLowerCase().includes(lower));
+      if (match) return match;
+    }
+  }
+  const preferred = pool.filter((v) => /xiaoxiao|yunxi|tingting|neural|natural|enhanced|premium|samantha/i.test(v.name));
+  const list = preferred.length ? preferred : pool;
+  return list[hashString(who || "") % list.length] ?? list[0];
+}
+
+function speakTts(who, plainText) {
+  const info = cast[who] ?? {};
+  if (!speechApi || !audioUnlocked || state.skip || !who || !config.ttsEnabled || info.tts === false || config.voice <= 0.01) return Promise.resolve();
+  const cleaned = plainText
+    .replace(/[【】「」『』《》（）()]/g, " ")
+    .replace(/[…—]{2,}/g, "，")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return Promise.resolve();
+  const myToken = ++ttsToken;
+  try {
+    speechApi.cancel();
+  } catch {}
+  const speaker = actors.get(who);
+  const utter = new SpeechSynthesisUtterance(cleaned);
+  const v = pickTtsVoice(who);
+  if (v) utter.voice = v;
+  utter.lang = v?.lang || (lang.startsWith("zh") ? "zh-CN" : "en-US");
+  utter.pitch = clamp(Number(info.ttsPitch ?? 1.0), 0.75, 1.3);
+  utter.rate = clamp(Number(info.ttsRate ?? 1.0) * Number(config.ttsRate ?? 1.0), 0.7, 1.45);
+  utter.volume = clamp(config.voice, 0, 1);
+
+  return new Promise((resolve) => {
+    waitingVoice = true;
+    let settled = false;
+    const maxMs = Math.max(2500, cleaned.length * 360);
+    let safetyTimer = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(safetyTimer);
+      clearInterval(ttsMouthTimer);
+      ttsMouthTimer = 0;
+      if (myToken === ttsToken) {
+        waitingVoice = false;
+        if (speaker) speaker.talkUntil = 0;
+        setBgmDuck(false);
+      }
+      resolve();
+    };
+    const keepMouthMoving = () => {
+      if (myToken !== ttsToken || !speaker?.shown) return;
+      speaker.talkVowelTarget = VOWEL_SHAPES[Math.floor(Math.random() * VOWEL_SHAPES.length)];
+      speaker.talkUntil = performance.now() + 260;
+    };
+    utter.onstart = () => {
+      if (myToken !== ttsToken) return;
+      setBgmDuck(true);
+      keepMouthMoving();
+      clearInterval(ttsMouthTimer);
+      ttsMouthTimer = setInterval(keepMouthMoving, 160);
+    };
+    utter.onboundary = () => keepMouthMoving();
+    utter.onend = finish;
+    utter.onerror = finish;
+    safetyTimer = setTimeout(finish, maxMs);
+    try {
+      speechApi.speak(utter);
+    } catch {
+      finish();
+    }
+  });
+}
+
 function stopVoices() {
-  for (const a of actors.values()) a.speech.stop();
+  ttsToken++;
+  clearInterval(ttsMouthTimer);
+  ttsMouthTimer = 0;
+  if (speechApi) {
+    try {
+      speechApi.cancel();
+    } catch {}
+  }
+  for (const a of actors.values()) {
+    a.talkUntil = 0;
+    a.speech.stop();
+  }
   if (loneVoice) loneVoice.pause(), (loneVoice = null);
   waitingVoice = false;
+  setBgmDuck(false);
 }
 
 function unlockAudio() {
-  if (audioUnlocked) return;
-  audioUnlocked = true;
-  for (const a of actors.values()) a.speech.unlock();
-  for (const audio of Object.values(channels)) audio?.play().catch(() => {});
+  if (!audioUnlocked) {
+    audioUnlocked = true;
+    for (const a of actors.values()) a.speech.unlock();
+    for (const audio of Object.values(channels)) audio?.play().catch(() => {});
+    refreshVoices();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -493,6 +1006,21 @@ async function command(step, token) {
     case "cg":
       setCg(args[0], state.skip ? 0 : fade ?? 600);
       break;
+    case "inspect":
+      setInspect(args[0], opts);
+      break;
+    case "clue":
+      addClue(args[0], opts);
+      break;
+    case "banner":
+      showBanner(args[0], opts);
+      break;
+    case "hud":
+      setHud(args[0] === "clear" ? { clear: true } : opts);
+      break;
+    case "hotspot":
+      pendingHotspots.push({ index: Number(args[0] ?? 0), x: Number(opts.x ?? 50), y: Number(opts.y ?? 50), label: opts.label ?? "" });
+      break;
     case "wait":
       if (!state.skip) await sleep(Number(args[0] ?? 500));
       break;
@@ -546,20 +1074,29 @@ function lineKey(step) {
   return `${step.file}:${step.line}`;
 }
 
+const SILENT_CHAR = /[\s，。！？；：、…—,.!?;:\-()（）「」『』【】《》“”‘’"'·~～]/;
+const VOWEL_SHAPES = [0.65, 0.25, -0.45, 0.5, -0.6, 0.1, 0.72, -0.25];
+
+let lastSpeaker = "";
+
 async function say(step) {
   state.mode = "play";
   const info = step.who ? cast[step.who] : undefined;
   const name = step.who ?? "";
+  const speaker = step.who ? actors.get(step.who) : undefined;
   if (step.who && step.expr && state.stage.chars[step.who]) {
     state.stage.chars[step.who].expr = step.expr;
-    actors.get(step.who)?.player.setExpression(step.expr === "neutral" ? null : step.expr);
+    speaker?.player.setExpression(step.expr === "neutral" ? null : step.expr);
   }
   focus(step.who);
   nameEl.textContent = name;
-  nameEl.style.setProperty("--who", info?.color ?? "var(--gal-accent)");
+  const whoColor = info?.color ?? "var(--gal-accent)";
+  nameEl.style.setProperty("--who", whoColor);
+  box.style.setProperty("--who", whoColor);
   nameEl.classList.toggle("empty", !name);
   box.classList.toggle("narration", !step.who);
   menuEl.replaceChildren();
+  hotspotsEl.replaceChildren();
   const { plain, pauses } = splitPauses(step.text);
   state.log.push({ name, text: plain, voice: step.voice, who: step.who, color: info?.color });
   if (state.log.length > 200) state.log.shift();
@@ -567,8 +1104,18 @@ async function say(step) {
   seen.add(lineKey(step));
   seenDirty = true;
   if (state.skip && !wasSeen && !config.skipUnread) setSkip(false);
-  const voice = playVoice(step.who, step.voice);
-  await typeText(plain, pauses);
+  if (!state.skip && speaker?.shown) {
+    const excited = /[！!]/.test(plain);
+    const questioning = /[？?]/.test(plain);
+    if (step.expr === "angry") speaker.player.act("shake", 0.55);
+    else if (step.expr === "shy") speaker.player.act("shy", 0.5);
+    else if (excited) speaker.player.act("hop", 0.5);
+    else if (questioning) speaker.player.act("tilt", 0.48);
+    else if (step.who && step.who !== lastSpeaker) speaker.player.act("nod", 0.38);
+  }
+  lastSpeaker = step.who ?? "";
+  const voice = step.voice ? playVoice(step.who, step.voice) : speakTts(step.who, plain);
+  await typeText(plain, pauses, speaker?.shown ? speaker : undefined);
   if (state.skip) return setTimeout(() => state.skip && next(), 60);
   if (state.auto) {
     await voice;
@@ -576,7 +1123,7 @@ async function say(step) {
   }
 }
 
-function typeText(text, pauses) {
+function typeText(text, pauses, speaker) {
   textEl.textContent = "";
   nextEl.classList.remove("shown");
   const chars = [...text];
@@ -586,6 +1133,7 @@ function typeText(text, pauses) {
     let timer;
     const finish = () => {
       clearTimeout(timer);
+      if (speaker && !waitingVoice) speaker.talkUntil = 0;
       textEl.textContent = text;
       nextEl.classList.add("shown");
       typing = null;
@@ -593,14 +1141,28 @@ function typeText(text, pauses) {
     };
     typing = { finish };
     if (fast) return finish();
+    const charInterval = 1000 / config.textSpeed;
+    const pulseMouth = (ch, hasPause) => {
+      if (SILENT_CHAR.test(ch)) {
+        if (speaker && !waitingVoice) speaker.talkUntil = 0;
+        return;
+      }
+      if (speaker && !speaker.speech.busy) {
+        const code = ch.codePointAt(0) ?? 0;
+        speaker.talkVowelTarget = VOWEL_SHAPES[code % VOWEL_SHAPES.length];
+        speaker.talkUntil = performance.now() + (hasPause ? Math.min(95, charInterval * 1.1) : clamp(charInterval * 1.65, 85, 220));
+      }
+    };
     const step = () => {
+      const ch = chars[i];
       i++;
       textEl.textContent = chars.slice(0, i).join("");
       if (i >= chars.length) return finish();
       const pause = pauses.find((p) => p.at === i);
-      timer = setTimeout(step, (pause?.ms ?? 0) + 1000 / config.textSpeed);
+      pulseMouth(ch, Boolean(pause?.ms));
+      timer = setTimeout(step, (pause?.ms ?? 0) + charInterval);
     };
-    timer = setTimeout(step, 1000 / config.textSpeed);
+    timer = setTimeout(step, charInterval);
   });
 }
 
@@ -623,27 +1185,56 @@ function showMenu(step) {
   state.mode = "menu";
   setSkip(false);
   focus(null);
-  const options = step.options.filter((o) => !o.when || evaluate(o.when, state.vars));
-  menuEl.replaceChildren(
-    ...options.map((o) =>
-      $(
-        "button",
-        {
-          class: "gal-choice" + (seen.has(`${lineKey(o)}:chosen`) ? " chosen" : ""),
-          type: "button",
-          onclick: (e) => {
-            e.stopPropagation();
-            choose(o);
+  const pinMap = new Map(pendingHotspots.map((h) => [h.index, h]));
+  pendingHotspots = [];
+  const menuNodes = [];
+  const pinNodes = [];
+  step.options.forEach((o, rawIndex) => {
+    if (o.when && !evaluate(o.when, state.vars)) return;
+    const pin = pinMap.get(rawIndex);
+    if (pin) {
+      pinNodes.push(
+        $(
+          "button",
+          {
+            class: "gal-hotspot",
+            type: "button",
+            style: `left:${pin.x}%;top:${pin.y}%`,
+            onclick: (e) => {
+              e.stopPropagation();
+              choose(o);
+            },
           },
-        },
-        o.text,
-      ),
-    ),
-  );
+          $("span", { class: "gal-hotspot-dot" }),
+          $("span", { class: "gal-hotspot-label" }, pin.label || o.text),
+        ),
+      );
+    } else {
+      menuNodes.push(
+        $(
+          "button",
+          {
+            class: "gal-choice" + (seen.has(`${lineKey(o)}:chosen`) ? " chosen" : ""),
+            type: "button",
+            onclick: (e) => {
+              e.stopPropagation();
+              choose(o);
+            },
+          },
+          o.text,
+        ),
+      );
+    }
+  });
+  menuEl.replaceChildren(...menuNodes);
+  if (pinNodes.length) pinNodes.push($("div", { class: "gal-hotspot-hint" }, t.hotspotHint ?? ""));
+  hotspotsEl.replaceChildren(...pinNodes);
 }
 
 function choose(option) {
   menuEl.replaceChildren();
+  hotspotsEl.replaceChildren();
+  pendingHotspots = [];
   seen.add(`${lineKey(option)}:chosen`);
   seenDirty = true;
   state.log.push({ name: "", text: `▸ ${option.text}`, choice: true });
@@ -705,6 +1296,7 @@ function setHidden(on) {
 function quickAction(id) {
   if (id === "auto") setAuto(!state.auto);
   else if (id === "skip") setSkip(!state.skip);
+  else if (id === "clues") openClues();
   else if (id === "log") openLog();
   else if (id === "save") openSlots("save");
   else if (id === "load") openSlots("load");
@@ -761,6 +1353,41 @@ function openLog() {
   list.scrollTop = list.scrollHeight;
 }
 
+function openClues() {
+  const ref = {};
+  const body = state.clues.length
+    ? $(
+        "div",
+        { class: "gal-clue-grid" },
+        ...state.clues.map((c) =>
+          $(
+            "button",
+            {
+              class: "gal-clue-card",
+              type: "button",
+              onclick: () => {
+                ref.sheet?.close();
+                if (c.img) setInspect(c.img, { x: c.x, y: c.y, zoom: c.zoom, label: c.title, detail: c.desc });
+              },
+            },
+            c.img
+              ? $(
+                  "div",
+                  { class: "gal-clue-thumb" },
+                  $("div", {
+                    class: "gal-clue-thumb-img",
+                    style: `background-image:url("${asset("cg", c.img, ".webp")}");--ix:${c.x}%;--iy:${c.y}%;--iz:${c.zoom}`,
+                  }),
+                )
+              : undefined,
+            $("div", {}, $("div", { class: "gal-clue-title" }, c.title), $("div", { class: "gal-clue-desc" }, c.desc)),
+          ),
+        ),
+      )
+    : $("div", { style: "font-size:28px;color:var(--gal-muted);padding:32px 0;text-align:center" }, t.noClues ?? "No evidence yet");
+  ref.sheet = openOverlay(panel(t.clues ?? "Evidence", body, ref));
+}
+
 function snapshot() {
   const current = scene()?.steps[state.pc];
   return {
@@ -769,6 +1396,7 @@ function snapshot() {
     pc: state.pc,
     vars: state.vars,
     stage: state.stage,
+    clues: state.clues,
     log: state.log.slice(-60),
     preview: { text: current?.t === "say" ? splitPauses(current.text).plain : "", name: current?.who ?? "", bg: state.stage.bg },
   };
@@ -783,7 +1411,9 @@ async function restore(data) {
   state.scene = data.scene;
   state.pc = data.pc;
   state.vars = structuredClone(data.vars ?? {});
+  state.clues = structuredClone(data.clues ?? []);
   state.log = data.log ?? [];
+  renderHudClues();
   await applyStage(data.stage ?? {});
   showGameUi();
   run();
@@ -793,6 +1423,8 @@ async function applyStage(stage) {
   setLight(stage.light ?? "");
   setBg(stage.bg ?? "", 0, true);
   setCg(stage.cg ?? "", 0);
+  setInspect(stage.inspect?.id ?? "off", stage.inspect ?? {});
+  setHud(stage.hud ?? { clear: true });
   weather.set(stage.weather ?? "", 1);
   state.stage.weather = stage.weather ?? "";
   setLoop("bgm", stage.bgm ?? "", { fade: 300 });
@@ -865,6 +1497,12 @@ function openConfig() {
     return $("label", { class: "gal-config-row" }, $("span", {}, label), input, value);
   };
   const pct = (v) => `${Math.round(v * 100)}%`;
+  const ttsEnabled = $("input", { type: "checkbox", checked: config.ttsEnabled });
+  ttsEnabled.addEventListener("change", () => {
+    config.ttsEnabled = ttsEnabled.checked;
+    store.set("config", config);
+    if (!config.ttsEnabled) stopVoices();
+  });
   const skipUnread = $("input", { type: "checkbox", checked: config.skipUnread });
   skipUnread.addEventListener("change", () => {
     config.skipUnread = skipUnread.checked;
@@ -878,6 +1516,8 @@ function openConfig() {
     row(t.bgmVolume, "bgm", 0, 1, 0.05, pct),
     row(t.seVolume, "se", 0, 1, 0.05, pct),
     row(t.voiceVolume, "voice", 0, 1, 0.05, pct),
+    row(t.ttsRate ?? "Speech speed", "ttsRate", 0.75, 1.35, 0.05, (v) => `${Number(v).toFixed(2)}x`),
+    $("label", { class: "gal-config-row check" }, $("span", {}, t.ttsEnabled ?? "Character TTS"), ttsEnabled),
     $("label", { class: "gal-config-row check" }, $("span", {}, t.skipUnread), skipUnread),
   );
   ref.sheet = openOverlay(panel(t.config, body, ref));
@@ -918,7 +1558,11 @@ async function newGame(at) {
   runToken++;
   closeAllOverlays();
   state.vars = initialVars();
+  state.clues = [];
   state.log = [];
+  pendingHotspots = [];
+  hotspotsEl.replaceChildren();
+  renderHudClues();
   await applyStage({});
   goto(at && story.scenes[at] ? at : game.start && story.scenes[game.start] ? game.start : story.order[0]);
   showGameUi();
@@ -931,11 +1575,16 @@ function toTitle() {
   setAuto(false);
   setSkip(false);
   stopVoices();
+  setBgmDuck(false);
   ui.classList.remove("playing");
   closeAllOverlays();
+  pendingHotspots = [];
+  hotspotsEl.replaceChildren();
   for (const id of Object.keys(state.stage.chars)) hideActor(id, 300);
   setCamera(null);
   setCg("");
+  setInspect("off");
+  setHud({ clear: true });
   setLight(game.titleLight ?? "");
   setBg(game.titleBackground ?? "", 600);
   weather.set(game.titleWeather ?? "", 1);
@@ -947,20 +1596,28 @@ function toTitle() {
     unlockAudio();
     fn();
   };
+  const totalEndings = new Set(
+    Object.values(story.scenes)
+      .flatMap((sc) => sc.steps)
+      .filter((s) => s.t === "end" && s.id)
+      .map((s) => s.id),
+  ).size;
   const menu = $(
     "div",
     { class: "gal-title" },
+    game.titleBadge ? $("div", { class: "gal-title-badge" }, game.titleBadge) : undefined,
     $("div", { class: "gal-title-name" }, game.title ?? ""),
+    $("div", { class: "gal-title-divider", "aria-hidden": "true" }),
     game.subtitle ? $("div", { class: "gal-title-sub" }, game.subtitle) : undefined,
     $(
       "div",
       { class: "gal-title-menu" },
-      $("button", { class: "gal-title-item", type: "button", onclick: start(() => newGame()) }, t.start),
+      $("button", { class: "gal-title-item primary", type: "button", onclick: start(() => newGame()) }, t.start),
       latest ? $("button", { class: "gal-title-item", type: "button", onclick: start(() => restore(latest)) }, t.continue) : undefined,
       $("button", { class: "gal-title-item", type: "button", onclick: start(() => openSlots("load")) }, t.load),
       $("button", { class: "gal-title-item", type: "button", onclick: () => openConfig() }, t.config),
     ),
-    endings.size ? $("div", { class: "gal-title-endings" }, t.endingsSeen(endings.size)) : undefined,
+    endings.size ? $("div", { class: "gal-title-endings" }, t.endingsSeen(endings.size, totalEndings)) : undefined,
     $("div", { class: "gal-title-credits" }, ...(game.credits ?? []).map((c) => $("span", {}, c))),
   );
   openOverlay(menu, { modal: true });
@@ -969,6 +1626,7 @@ function toTitle() {
 // ---------------------------------------------------------------------------
 // Input
 
+addEventListener("pointerdown", unlockAudio, { passive: true });
 screen.addEventListener("click", () => {
   if (overlay.childElementCount) return;
   if (state.hidden) return setHidden(false);

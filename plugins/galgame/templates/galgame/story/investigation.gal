@@ -1,0 +1,189 @@
+# 第二幕：极限搜证 —— 场景热点勘验、局部放大特写与证物收集
+
+=== scene: hub_first ===
+@inspect off
+@hide 艾玛 fade=200
+@hide 莉莉丝 fade=200
+@hide 米拉 fade=200
+@hide 夜羽 fade=200
+@hud place="月光温室 · 限时搜证" time="23:56"
+@bg greenhouse light=night fade=400
+@weather embers amount=0.85
+: 【第一轮限时搜证】秒针声像催命符一样逼近，点击场景中的发光热点，开庭前只能深挖两处疑点！
+@hotspot 0 x=52 y=26 label="勘验天窗与沙漏祭坛"
+@hotspot 1 x=22 y=52 label="追去钟楼回廊"
+@hotspot 2 x=78 y=52 label="闯入旧书圣堂"
+? 勘验【月光温室】破损的天窗与沙漏残骸 -> inv_greenhouse_1
+? 追去【钟楼回廊】盘问夜羽与米拉的目击时间 -> inv_corridor_1
+? 闯入【旧书圣堂】截住正在烧纸的莉莉丝 -> inv_archive_1
+
+=== scene: inv_greenhouse_1 ===
+@set clues += 1
+@set clue.shards = true
+@set clue.frost = true
+@hud place="月光温室 · 祭坛勘验" time="23:56"
+@show 艾玛 pos=right expr=sad fit=knee fade=250
+@inspect assets/bg/greenhouse.webp x=66 y=16 zoom=2.4 label="天窗破口 · 外翻碎玻璃" detail="温室地面干干净净，碎玻璃全飞在窗外屋檐上"
+@clue shards title="外翻的碎玻璃" desc="温室花坛连半片玻璃渣都没有，所有碎玻璃全飞在窗外屋檐上。" img=assets/bg/greenhouse.webp x=66 y=16 zoom=2.4
+: 我拨开祭坛四周的夜光花丛，抬头望向头顶破开的天窗。
+希罗: ……不对劲。头顶天窗破了那么大一个洞，温室地上怎么连半片碎玻璃都没有？
+@act 艾玛 shy
+艾玛[sad]: 全都……飞到窗外的屋檐上了？可如果凶手是从外面砸窗潜入的……
+@se chime.wav
+@flash color=#9fd4ff duration=360
+@shake strength=0.45 duration=260
+@inspect hourglass x=24 y=78 zoom=2.7 label="沙漏底座 · 六角星屑残霜" detail="星轨回响魔力凝结的低温结晶（点击特写框可再次放大）"
+@clue frost title="六角星屑残霜" desc="沙漏底座内侧凝结着艾玛「星轨回响」独有的六角低温冰霜。" img=hourglass x=24 y=78 zoom=2.7
+: 我没来得及深想，指尖刚触到沙漏金属底座内侧，一股刺骨的寒意猛地扎进皮肤！
+希罗: 六角星屑状的残霜……这是「星轨回响」独有的魔力凝结！
+@inspect off
+@show 艾玛 pos=center expr=shy fit=frame fade=250
+@camera zoom=1.14 target=艾玛 duration=450
+@act 艾玛 shake strength=0.7
+@look 艾玛 away
+艾玛: ……！
+希罗: 艾玛，刚才你拉我衣袖时手就像冰块一样。你在沙漏碎裂前碰过它？！
+@expr 艾玛 sad
+艾玛: 我只是十一点半巡夜时碰过底座……[wait=300]那时候它明明还完好无损，信我一次好吗？
+? 「我信你，但上了审判庭别再独自硬撑」 -> inv_gh1_trust { trust.emma += 1 }
+? 不动声色将外翻玻璃与星屑残霜记入证物栏 -> hub_second
+
+=== scene: inv_gh1_trust ===
+@camera reset
+@expr 艾玛 smile
+艾玛: ……嗯。如果有非说不可的理由，我会亲口告诉希罗的。
+-> hub_second
+
+=== scene: inv_corridor_1 ===
+@set clues += 1
+@set clue.watch = true
+@hud place="白鸦钟楼回廊" time="23:56"
+@bg corridor light=night fade=450
+@weather snow amount=0.65
+@show 米拉 pos=right expr=angry fit=knee fade=250
+@show 夜羽 pos=left expr=neutral fit=knee fade=250
+@act 米拉 hop strength=0.9
+米拉[angry]: 米拉拿星星发誓！十一点五十五分脆响炸开那一秒，夜羽就站在五十步外的钟摆下！
+米拉: 除非她会瞬移，否则绝对不可能同时在温室砸沙漏嘛！
+@look 夜羽 away
+夜羽: ……走廊太暗，米拉看走眼了。我不排除嫌疑。
+希罗: 慢着——白送的不在场证明你居然主动推翻？
+@show 夜羽 pos=center expr=neutral fit=frame fade=250
+@hide 米拉 fade=200
+@camera zoom=1.1 target=夜羽 duration=450
+@se chime.wav
+@cg silver_watch fade=350
+@clue watch title="静默时计怀表" desc="夜羽腰间的银怀表停在 11:54:50，残留着将声音凝滞并延迟十秒的魔力波纹。" img=silver_watch x=50 y=50 zoom=1.08
+: 我一把按住夜羽腰间的银怀表——冰冷的表盖下，一圈幽蓝的「静默时计」波纹还没散尽！
+希罗: 你的固有魔法能让方圆五米的声音凝滞，最多延迟十秒才炸响……
+@cg off fade=300
+@look 夜羽 player
+夜羽: ……记录官的手越界了。想知道那十秒发生了什么，去法庭上猜吧。
+@camera reset
+-> hub_second
+
+=== scene: inv_archive_1 ===
+@set clues += 1
+@set clue.pact = true
+@set trust.lilith += 1
+@hud place="旧书圣堂" time="23:56"
+@bg archive light=indoor fade=450
+@weather embers amount=0.8
+@show 莉莉丝 pos=center expr=angry fit=frame fade=300
+@camera zoom=1.08 target=莉莉丝 duration=450
+: 我推开旧书圣堂大门时，莉莉丝正把一页撕下的羊皮残卷往烛火上凑！
+希罗: 住手！你在毁灭什么证据？！
+@se shatter.wav
+@shake strength=0.5 duration=250
+@cg burnt_pact fade=350
+@clue pact title="《白鸦典律残卷》" desc="星辰沙漏每逢午夜零点，必抽干魔力最弱者之全部记忆续命。" img=burnt_pact x=50 y=50 zoom=1.08
+: 我冲上去拍灭火苗，抢下烧剩半截的《白鸦典律残卷》——
+希罗: 「星辰沙漏并非护佑圣物……每逢午夜零点，必抽干魔力最弱者之全部记忆为柴薪」？！
+@cg off fade=300
+@look 莉莉丝 away
+莉莉丝[angry]: ……啧，多管闲事！整个庭院魔力垫底的笨蛋是谁，你自己心里没数吗？！
+@look 莉莉丝 player
+莉莉丝[sad]: 天窗的荆棘只是十一点半我替某个傻瓜开窗散气留下的。至于谁最怕零点敲响——自己想！
+-> hub_second
+
+=== scene: hub_second ===
+@inspect off
+@camera reset
+@hide 艾玛 fade=200
+@hide 莉莉丝 fade=200
+@hide 米拉 fade=200
+@hide 夜羽 fade=200
+@hud place="白鸦钟楼 · 最终搜证" time="23:57"
+@bg corridor light=night fade=400
+@weather snow amount=0.6
+: 【最终搜证】钟塔齿轮已经开始轰鸣下沉，开庭前只够冲去最后一处现场！
+@hotspot 0 x=26 y=36 label="冲回月光温室"
+@hotspot 1 x=68 y=48 label="核实钟摆与怀表"
+@hotspot 2 x=50 y=26 label="冲进旧书圣堂"
+? 冲回【月光温室】核验碎玻璃落点与沙漏底座 -> inv_greenhouse_2 if !clue.frost
+? 冲向【钟楼回廊】核实夜羽的不在场证言与怀表 -> inv_corridor_2 if !clue.watch
+? 冲进【旧书圣堂】截住莉莉丝抢下典律残卷 -> inv_archive_2 if !clue.pact
+
+=== scene: inv_greenhouse_2 ===
+@set clues += 1
+@set clue.shards = true
+@set clue.frost = true
+@hud place="月光温室 · 祭坛勘验" time="23:57"
+@bg greenhouse light=night fade=450
+@weather embers amount=0.85
+@show 艾玛 pos=right expr=sad fit=knee fade=250
+@clue shards title="外翻的碎玻璃" desc="温室花坛连半片玻璃渣都没有，所有碎玻璃全飞在窗外屋檐上。" img=assets/bg/greenhouse.webp x=66 y=16 zoom=2.4
+: 我冲回温室飞快扫过地面与祭坛——所有天窗碎玻璃竟全部飞在窗外屋檐上！
+@se chime.wav
+@flash color=#9fd4ff duration=360
+@inspect hourglass x=24 y=78 zoom=2.7 label="沙漏底座 · 六角星屑残霜" detail="星轨回响魔力凝结的低温结晶（点击特写框可再次放大）"
+@clue frost title="六角星屑残霜" desc="沙漏底座内侧凝结着艾玛「星轨回响」独有的六角低温冰霜。" img=hourglass x=24 y=78 zoom=2.7
+: 而沙漏底座内侧，赫然凝着一层属于艾玛「星轨回响」的六角星屑冰霜！
+@inspect off
+@camera zoom=1.14 target=艾玛 duration=450
+@act 艾玛 shake strength=0.75
+@look 艾玛 away
+艾玛[shy]: 希罗……那真是十一点半留下的……求你别再往下查了……
+@camera reset
+@se bell.wav
+: 震耳欲聋的开庭丧钟轰然砸落，整座地板带着我们向地底审判庭沉去！
+-> trial_open
+
+=== scene: inv_corridor_2 ===
+@set clues += 1
+@set clue.watch = true
+@hud place="白鸦钟楼回廊" time="23:57"
+@bg corridor light=night fade=450
+@weather snow amount=0.65
+@show 米拉 pos=right expr=angry fit=knee fade=250
+@show 夜羽 pos=left expr=neutral fit=knee fade=250
+@act 米拉 hop strength=0.85
+米拉[angry]: 碎裂声响起那一秒，夜羽明明就在五十步外的钟摆下，她偏说自己没证明！
+@camera zoom=1.1 target=夜羽 duration=450
+@cg silver_watch fade=350
+@clue watch title="静默时计怀表" desc="夜羽腰间的银怀表停在 11:54:50，残留着将声音凝滞并延迟十秒的魔力波纹。" img=silver_watch x=50 y=50 zoom=1.08
+: 我视线落在夜羽腰间——银怀表上残留着「静默时计」延迟声音十秒的魔力波纹！
+@cg off fade=300
+@look 夜羽 away
+夜羽: ……开庭钟响了，记录官。这十秒钟的账，审判庭上再算吧。
+@camera reset
+@se bell.wav
+-> trial_open
+
+=== scene: inv_archive_2 ===
+@set clues += 1
+@set clue.pact = true
+@set trust.lilith += 1
+@hud place="旧书圣堂" time="23:57"
+@bg archive light=indoor fade=450
+@weather embers amount=0.8
+@show 莉莉丝 pos=center expr=angry fit=frame fade=250
+@camera zoom=1.08 target=莉莉丝 duration=450
+@cg burnt_pact fade=350
+@clue pact title="《白鸦典律残卷》" desc="星辰沙漏每逢午夜零点，必抽干魔力最弱者之全部记忆续命。" img=burnt_pact x=50 y=50 zoom=1.08
+: 我抢在开庭钟响前按住莉莉丝桌上的《白鸦典律残卷》，一行血字映入眼帘——
+希罗: 「星辰沙漏每逢午夜零点，必抽干魔力最弱者之记忆以续结界」……今晚的祭品是我？！
+@cg off fade=300
+莉莉丝[sad]: 荆棘只是我十一点半帮人开窗留下的！到底是谁为了救你砸碎沙漏，上庭自己看吧！
+@se bell.wav
+-> trial_open

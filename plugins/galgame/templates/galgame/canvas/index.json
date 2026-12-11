@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "mainDocumentId": "art-and-voice-guide",
+  "boards": [
+    {
+      "id": "witch-trial-media",
+      "name": "魔女审判 · 背景生图与配音工作台"
+    }
+  ],
+  "documents": [
+    {
+      "id": "art-and-voice-guide",
+      "title": "魔女审判 · 美术生图与角色配音规范"
+    }
+  ]
+}

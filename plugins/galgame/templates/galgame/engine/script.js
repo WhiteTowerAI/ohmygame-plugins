@@ -347,5 +347,10 @@ export const COMMANDS = {
   shake: { args: 0, opts: ["strength", "duration"] },
   flash: { args: 0, opts: ["color", "duration"] },
   cg: { args: 1, opts: ["fade"] },
+  inspect: { args: 1, opts: ["x", "y", "zoom", "label", "detail", "fade"] },
+  clue: { args: 1, opts: ["title", "desc", "img", "x", "y", "zoom"] },
+  banner: { args: 1, opts: ["sub", "color", "duration"] },
+  hud: { args: 0, opts: ["place", "time"] },
+  hotspot: { args: 1, opts: ["x", "y", "label"] },
   wait: { args: 1, opts: [] },
 };

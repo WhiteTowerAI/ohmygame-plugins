@@ -1,0 +1,68 @@
+{
+  "version": 2,
+  "assets": {
+    "51a03aab-002f-466d-be70-a3c118121612": {
+      "name": "courtroom.webp",
+      "path": "assets/bg/courtroom.webp",
+      "prompt": "Masterpiece 2D anime visual novel background art, Type-Moon Witch on the Holy Night and Makoto Shinkai inspired atmospheric lighting, circular underground Gothic witch trial courtroom inside an ancient clocktower, dark obsidian stone pillars, glowing violet and antique rose-gold magic runes, a colossal ornate golden clockface suspended high above stopped just before 12:00 midnight, wooden judgement podiums arranged in an arc, balanced eye-level camera, dark uncluttered center floor space reserved for foreground character sprites, rich chiaroscuro depth, ultra-detailed anime background painting, no humans, no characters, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "815c59e8-a043-4f16-88d0-61605572526b": {
+      "name": "greenhouse.webp",
+      "path": "assets/bg/greenhouse.webp",
+      "prompt": "Match the exact 2D anime visual novel art style, brushwork, and lighting quality of the reference image. Interior of a grand Gothic wrought-iron glass conservatory greenhouse at midnight, bioluminescent pale-blue moonflowers blooming along stone beds, one high glass skylight panel shattered open to a snowy indigo night sky above, a central white marble relic pedestal under a shaft of cold silver moonlight, dark clean center floor for character staging, balanced eye-level composition, no humans, no characters, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "bfdfcd28-295f-4cbf-a7e0-b1396de9a9f0": {
+      "name": "corridor.webp",
+      "path": "assets/bg/corridor.webp",
+      "prompt": "Match the exact 2D anime visual novel art style and gothic lighting of the reference image. Long vaulted Gothic stone cloister corridor inside a clocktower at midnight, tall pointed stained-glass lancet windows on one side letting in icy blue moonlight with snow drifting outside, a massive brass clock pendulum and gears visible in the distant archway, polished dark stone floor with soft reflections, eye-level perspective, clean center space for character sprites, no humans, no characters, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "1a52c9bd-ddc4-4b30-b20b-ee8c2d45c8a6": {
+      "name": "archive.webp",
+      "path": "assets/bg/archive.webp",
+      "prompt": "Match the exact 2D anime visual novel art style and rich chiaroscuro lighting of the reference image. Towering octagonal Gothic forbidden archive library at night, floor-to-ceiling dark mahogany bookshelves, wrought-iron spiral balconies, warm flickering brass candelabra casting amber highlights against deep midnight-violet shadows, an ornate stone reading lectern in the middle ground holding an ancient parchment codex, eye-level camera, uncluttered dark center staging zone, no humans, no characters, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "16d44929-de35-43f1-8e59-ed8604f73e86": {
+      "name": "dawn_tower.webp",
+      "path": "assets/bg/dawn_tower.webp",
+      "prompt": "Match the exact 2D anime visual novel painting style of the reference image, shifted to a breathtaking golden-rose daybreak palette. High open stone observation balcony atop a coastal Gothic clocktower at dawn, translucentviolet barrier shards dissolving into glowing sakura-pink and warm gold morning light, panoramic horizon over a sparkling calm sea below, gentle drifting petals in the breeze, eye-level visual novel finale composition, clean center standing space, no humans, no characters, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "3d8d767d-f153-4e0b-901c-b09594a167b7": {
+      "name": "hourglass.webp",
+      "path": "assets/cg/hourglass.webp",
+      "prompt": "Match the exact 2D anime visual novel art style and dramatic lighting of the reference image. Dramatic close-up event CG on a dark marble altar: an intricate antique rose-gold and crystal hourglass shattered cleanly across the waist, luminous starry blue sand spilling across the dark stone like a miniature galaxy, thorny dark-crimson magic vines coiled around the outer brass pillars, and delicate crystalline hexagonal ice frost coating the inner metal base rim, high-contrast gothic mystery lighting, no humans, no hands, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "e264cd0d-0c10-4829-b190-3aa2303412a0": {
+      "name": "sleeve_grab.webp",
+      "path": "assets/cg/sleeve_grab.webp",
+      "prompt": "Match the exact 2D anime visual novel painting style and midnight gothic lighting of the reference image. Emotional close-up insert illustration of a delicate pale anime girl's trembling hand tightly clutching the dark navy-and-gold cuff of a gothic coat sleeve, faint translucent ice-crystal frost mist curling around her fingertips under cold silver moonlight, soft bokeh glowing blue moonflowers in the dark background, dramatic shallow depth of field, no face, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "10214eff-9227-49c4-b102-f6b093f8e0b0": {
+      "name": "silver_watch.webp",
+      "path": "assets/cg/silver_watch.webp",
+      "prompt": "Match the exact 2D anime visual novel art style and gothic lighting of the reference image. Dramatic close-up evidence illustration of an ornate antique silver gothic pocket watch resting on dark velvet and stone, its engraved lid flipped open showing delicate clock hands stopped at 11:54:50, luminous sapphire-blue concentric magic ripples radiating outward like frozen soundwaves, moonlight glint on silver filigree, no humans, no text.",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "5e67f8dd-668f-48d8-ab6b-0ad7143cb631": {
+      "name": "burnt_pact.webp",
+      "path": "assets/cg/burnt_pact.webp",
+      "prompt": "Match the exact 2D anime visual novel art style and warm candlelight chiaroscuro of the reference image. Dramatic close-up evidence illustration of a half-burnt ancient parchment manuscript page lying on a dark carved stone lectern, glowing embers along the charred curled edges, arcane crimson ink diagrams of an hourglass and a midnight clockface illuminated by flickering brass candlelight, gothic mystery atmosphere, no readable text, no hands.",
+      "origin": "generated",
+      "purpose": "asset"
+    }
+  }
+}

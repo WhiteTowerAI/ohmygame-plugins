@@ -1,0 +1,71 @@
+# 第一幕：零点前五分钟 —— 圣物爆裂与死局倒计时
+
+=== scene: awakening ===
+@hud place="月光温室" time="23:55"
+@bg greenhouse light=night fade=400
+@weather embers amount=0.85
+@bgs ticking.mp3 volume=0.65 fade=300
+@se shatter.wav
+@flash color=#df6c96 duration=450
+@shake strength=1.1 duration=500
+@cg hourglass fade=350
+: 啪啦——！刺耳的水晶爆裂声撕碎了十一点五十五分的死寂！
+: 祭坛中央，「星辰沙漏」拦腰炸成两截，滚烫的绯红荆棘死死缠在断口上！
+@se bell.wav
+@flash color=#c792f5 duration=450
+@banner "白鸦钟楼 · 午夜封锁" sub="MIDNIGHT TRIAL · 05:00" color="#c792f5" duration=1400
+典律之声: 【警报！圣物损毁，白鸦钟楼即刻封锁——距离午夜抹消还有五分钟！】
+典律之声: 【零点钟响前若未能投票揪出唯一「叛徒魔女」，全员记忆与人格将永久清零！】
+@cg off fade=350
+@bgm clocktower_box.mp3 volume=0.75 fade=700
+@show 米拉 pos=right expr=angry fit=knee fade=250
+@act 米拉 hop strength=1.0
+米拉[angry]: 抹、抹消全部记忆？！开什么玩笑——凶手明明就在眼前啊！
+@show 莉莉丝 pos=left expr=angry fit=knee fade=250
+@look 米拉 莉莉丝
+@act 米拉 shake strength=0.8
+米拉[angry]: 沙漏上缠着「绯红荆棘」，头顶天窗也被切开了！莉莉丝，就是你砸的吧！
+@look 莉莉丝 米拉
+@act 莉莉丝 tilt strength=0.9
+@shake strength=0.45 duration=260
+莉莉丝[angry]: 闭嘴，蠢货！本小姐要是真凶，会蠢到把自己的荆棘留在现场当签名？
+@show 夜羽 pos=center expr=neutral fit=knee fade=250
+@act 夜羽 nod strength=0.6
+夜羽: ……距离零点只剩四分半。争吵毫无意义。
+@hide 夜羽 fade=200
+@cg sleeve_grab fade=350
+: 混乱中，一只冰得像雪凌一样的手忽然从背后攥紧了我的衣袖。
+@show 艾玛 pos=center expr=sad fit=knee fade=250
+@cg off fade=300
+@act 艾玛 shy strength=0.8
+希罗: 艾玛？！你的指尖怎么冷成这样……？
+@look 艾玛 away
+艾玛[shy]: 别声张，希罗……[wait=300]求你，千万别让她们现在乱投票！
+莉莉丝[neutral]: 喂，记录官希罗！裁决权在你手里——你是听那个笨蛋直接锁死我，还是先查现场？
+? 反手握住艾玛冰冷的指尖稳住她，宣布先核查物证 -> comfort_emma { trust.emma += 1 }
+? 一步跨到莉莉丝与米拉之间，下令封锁祭坛保留证据 -> calm_crowd { trust.lilith += 1 }
+
+=== scene: comfort_emma ===
+@hide 米拉 fade=200
+@hide 莉莉丝 fade=200
+@show 艾玛 pos=center expr=sad fit=frame fade=250
+@camera zoom=1.08 target=艾玛 duration=450
+希罗: 看着我，艾玛。在抓到铁证之前，我绝不会让任何人被草率献祭。
+@act 艾玛 shy
+艾玛[shy]: ……希罗，你明明自己魔力最弱，手却比我暖和得多。
+@look 艾玛 away
+艾玛[sad]: 答应我……无论一会儿翻出多可怕的真相，都不要替任何人背黑锅。
+@camera reset
+-> hub_first
+
+=== scene: calm_crowd ===
+@hide 艾玛 fade=200
+@show 莉莉丝 pos=center expr=neutral fit=frame fade=250
+@camera zoom=1.08 target=莉莉丝 duration=450
+希罗: 全部退后！在核对完现场痕迹之前，谁敢煽动私刑就按干扰审判论处！
+@act 莉莉丝 tilt
+莉莉丝[smile]: 哼，总算有个带脑子的记录官。随便查，本小姐倒要看看谁在栽赃。
+@expr 米拉 sad
+米拉: 呜……那米拉去回廊守着夜羽总行了吧！
+@camera reset
+-> hub_first

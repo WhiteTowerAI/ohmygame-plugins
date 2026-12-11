@@ -1,0 +1,193 @@
+# 第三幕：魔女审判 —— 高密度三连反转与多景别交锋
+
+=== scene: trial_open ===
+@inspect off
+@hide 艾玛 fade=150
+@hide 莉莉丝 fade=150
+@hide 米拉 fade=150
+@hide 夜羽 fade=150
+@hud place="魔女审判庭 · 第一轮辩驳" time="23:57"
+@bgs stop fade=400
+@bgm witch_trial.mp3 volume=0.82 fade=500
+@bg courtroom light=night fade=700 wait
+@weather embers amount=0.9
+@se gavel.wav
+@shake strength=0.8 duration=350
+@banner "魔女审判 · 即刻开庭" sub="WITCH TRIAL COURTROOM" color="#df6c96" duration=1400
+典律之声: 【距离午夜零点还剩三分钟！魔女审判即刻开庭——投错一人，全员抹消！】
+@show 莉莉丝 pos=left expr=angry fit=knee fade=300
+@show 艾玛 pos=center expr=sad fit=knee fade=300
+@show 米拉 pos=right expr=angry fit=knee fade=300
+@act 米拉 hop
+米拉[angry]: 快投票吧希罗！凶手从天窗翻进来，用「绯红荆棘」勒碎了沙漏！
+@look 米拉 莉莉丝
+米拉[angry]: 现场只有莉莉丝的荆棘魔力，铁证如山，投她大家就能活命了！
+@look 莉莉丝 米拉
+莉莉丝[angry]: 你敢投试试？！冤死本小姐，零点一到你们全得变成没脑子的木偶！
+艾玛[sad]: 时间在一秒秒少下去……希罗，关于那扇破开的天窗，你怎么判断？
+? 【击破伪现场】碎玻璃全在窗外屋檐！天窗是从温室里面往外切开的！ -> round1_break if clue.shards
+? 【拆穿动机】温室大门根本没锁，真凶绝不会翻天窗还留下专属荆棘！ -> round1_logic
+? 宁可信其有，现场只有莉莉丝的魔力，直接裁定莉莉丝为魔女！ -> ending_thorns
+
+=== scene: round1_break ===
+@se shatter.wav
+@flash color=#df6c96 duration=350
+@shake strength=0.95 duration=400
+@banner "异议！伪造的潜入现场" sub="OBJECTION · 外翻碎玻璃" color="#df6c96" duration=1350
+@hide 艾玛 fade=150
+@hide 莉莉丝 fade=150
+@show 米拉 pos=center expr=sad fit=frame fade=200
+@camera zoom=1.12 target=米拉 duration=400
+希罗: 异议！米拉，“从天窗潜入”从第一秒起就是障眼法！
+@inspect assets/bg/greenhouse.webp x=66 y=16 zoom=2.5 label="证物出示 · 外翻碎玻璃" detail="天窗是从温室内部向外切开的"
+希罗: 温室花坛里连一片玻璃渣都没有——所有碎玻璃全都飞在窗外的屋檐上！
+@inspect off
+米拉[sad]: 诶？！飞、飞在外面？！那岂不是……有人站在温室里往外打破的？！
+@camera reset
+@hide 米拉 fade=150
+@show 莉莉丝 pos=center expr=smile fit=frame fade=250
+莉莉丝: 哼，算你眼尖！十一点半有人求我切开天窗散除花瘴，我只动过窗户，可没碰沙漏！
+-> round2_alibi
+
+=== scene: round1_logic ===
+@se gavel.wav
+@camera zoom=1.1 target=莉莉丝 duration=400
+希罗: 慢着！十一点半之前温室大门根本没锁，谁都可以推门进去。
+希罗: 莉莉丝要是想砸沙漏，何必切开高处天窗，还把自己的荆棘留在断口上招认？
+@camera reset
+@expr 米拉 sad
+米拉: 呜……好像真的说不通……那荆棘怎么会在上面嘛！
+莉莉丝[neutral]: 那只是十一点半我受人所托开窗透气顺手加固的旧痕。真凶另有其人！
+-> round2_alibi
+
+=== scene: round2_alibi ===
+@hud place="魔女审判庭 · 第二轮辩驳" time="23:58"
+@hide 莉莉丝 fade=200
+@hide 米拉 fade=200
+@show 莉莉丝 pos=left expr=neutral fit=knee fade=250
+@show 艾玛 pos=center expr=sad fit=knee fade=250
+@show 夜羽 pos=right expr=neutral fit=knee fade=250
+: 第一重伪装被撕开，头顶玫瑰金巨钟咔哒跳进最后两分钟！
+: 就在全场僵持的刹那，阴影里的夜羽突然摘下扳手发卡，一步踏上审判席！
+@se gavel.wav
+@look 夜羽 player
+夜羽: ……不必再查了。十一点五十五分，砸碎星辰沙漏的人是我。
+@shake strength=0.7 duration=350
+@look 艾玛 夜羽
+@act 艾玛 shake
+艾玛[sad]: 夜羽？！不、不是这样的！你明明没有砸沙漏！
+@look 莉莉丝 夜羽
+莉莉丝[angry]: 喂，守夜的！这种节骨眼乱认罪，你是想拉全员陪葬吗？！
+夜羽[neutral]: 我厌倦了日复一日给牢笼报时。证据就是我放弃不在场证明——请落槌吧。
+: 不对！夜羽认罪得太急了，简直像在掐着秒表替某人挡枪！
+: 十一点五十五分巨响传出时，她明明站在五十步外，除非——
+? 【击破时间诡计】你用「静默时计」把碎裂声延后了十秒！你在替真凶伪造死角！ -> round2_break if clue.watch
+? 【抓住失言】追问艾玛：夜羽还没说完，你凭什么断定“她明明没有砸”？！ -> round2_probe
+? 既然夜羽亲口认罪，时间紧迫，立刻落槌裁定夜羽为魔女！ -> ending_watch
+
+=== scene: round2_break ===
+@se shatter.wav
+@flash color=#63a4f5 duration=380
+@shake strength=1.0 duration=450
+@banner "击破！延迟十秒的静音诡计" sub="CONTRADICTION · 静默时计" color="#63a4f5" duration=1400
+@hide 莉莉丝 fade=150
+@hide 艾玛 fade=150
+@show 夜羽 pos=center expr=neutral fit=frame fade=200
+@camera zoom=1.14 target=夜羽 duration=450
+希罗: 我拒绝落槌！夜羽，被你篡改的根本不是目击视线，而是「声音炸响的时刻」！
+@cg silver_watch fade=300
+希罗: 你的怀表到现在还留着「静默时计」的波纹——它能把五米内的声音封存十秒！
+@cg off fade=300
+@look 夜羽 away
+夜羽: ……！
+希罗: 十一点五十四分五十秒，真凶在温室内砸碎沙漏；你在门外替她按下十秒静音！
+希罗: 等五十五分巨响炸开时，你已经退到钟摆下，而真凶也从容绕到了回廊！
+@expr 夜羽 sad
+夜羽: ……连十秒的误差都没能瞒过记录官吗。[wait=350]抱歉，艾玛，我只能护你到这了。
+@camera reset
+-> round3_truth
+
+=== scene: round2_probe ===
+@se shatter.wav
+@flash color=#c792f5 duration=350
+@hide 莉莉丝 fade=150
+@hide 夜羽 fade=150
+@show 艾玛 pos=center expr=sad fit=frame fade=200
+@camera zoom=1.14 target=艾玛 duration=450
+希罗: 站住，艾玛！夜羽才刚开口认罪，你为什么脱口就喊“明明不是她砸的”？！
+@act 艾玛 shy
+艾玛[sad]: 我、我只是相信夜羽不会做这种事……
+希罗: 不！只有当时亲手握着沙漏的人，才会比任何人都清楚夜羽是在顶罪！
+@camera reset
+@show 夜羽 pos=right expr=sad fit=knee fade=250
+夜羽: ……别逼她了，希罗。是我用「静默时计」把碎裂声延后十秒，掩护她撤出温室的。
+-> round3_truth
+
+=== scene: round3_truth ===
+@hud place="魔女审判庭 · 终局真相" time="23:59"
+@bgm stop fade=700
+@bgs ticking.mp3 volume=0.75 fade=500
+@hide 莉莉丝 fade=200
+@hide 夜羽 fade=200
+@show 艾玛 pos=center expr=sad fit=frame fade=300
+@camera zoom=1.12 target=艾玛 duration=700
+@se chime.wav
+: 激昂的辩驳戛然而止，只剩秒针一下下敲在心脏上。艾玛缓缓抬起冻得发红的指尖。
+希罗: 艾玛……从你拉住我衣袖那一刻起，你的手就冷得像刚握过寒冰。
+@if clue.frost -> round3_frost_detail
+-> round3_confession
+
+=== scene: round3_frost_detail ===
+@se chime.wav
+@flash color=#9fd4ff duration=360
+@inspect hourglass x=24 y=78 zoom=2.8 label="决定性铁证 · 六角星屑残霜" detail="直到沙漏碎裂的那一秒，艾玛的手都按在底座内侧"
+@camera zoom=1.18 target=艾玛 duration=450
+@act 艾玛 shake strength=0.7
+希罗: 沙漏底座内侧凝着「星轨回响」的六角冰霜——直到它碎裂的那一秒，你的手还按在上面。
+@inspect off
+-> round3_confession
+
+=== scene: round3_confession ===
+@look 艾玛 player
+@expr 艾玛 smile
+艾玛: ……真不愧是我最引以为傲的记录官呢，希罗。[wait=350]一点退路都不给我留。
+@expr 艾玛 sad
+艾玛: 没错，是我干的。十一点半我求莉莉丝开窗引开视线，五十四分我亲手震碎了星辰沙漏。
+希罗: 为什么？！你明明最怕大家受罚……为什么要独自背上叛徒魔女的烙印？！
+@if clue.pact -> round3_pact_known
+-> round3_emma_explains
+
+=== scene: round3_pact_known ===
+@cg burnt_pact fade=300
+希罗: 难道……就像莉莉丝烧掉的那页残卷写的一样，沙漏在零点要抽干的祭品，是我？！
+@cg off fade=300
+@act 艾玛 shy
+艾玛[sad]: 你竟然连那页禁书也抢下来了……！
+-> round3_climax
+
+=== scene: round3_emma_explains ===
+@act 艾玛 shake
+艾玛[sad]: 因为我用「星轨回响」触碰沙漏时，看见了这座白鸦庭院最恶毒的真相！
+艾玛: 沙漏根本不是守护圣物……它每逢午夜零点，就会抽干魔力最弱之人的全部记忆当燃料！
+艾玛: 今晚一旦钟声敲响，第一个变成空白人偶的人……就是魔力最弱的你啊，希罗！
+-> round3_climax
+
+=== scene: round3_climax ===
+@camera reset
+@bgs stop fade=400
+@bgm clocktower_box.mp3 volume=0.8 fade=600
+@show 艾玛 pos=center expr=sad fit=knee fade=250
+@show 莉莉丝 pos=left expr=sad fit=knee fade=250
+@show 夜羽 pos=right expr=sad fit=knee fade=250
+莉莉丝: ……大笨蛋。我早骂过你了，擅自砸碎祭器，你一个人会被结界永远冰封在塔芯里的！
+夜羽: 我巡夜时撞见了她发抖的样子。既然她拼了命想保住你的记忆，我至少该借她十秒钟。
+@look 艾玛 player
+艾玛[smile]: 别哭丧着脸嘛，希罗。最后三十秒了——只要你投我一票，大家就能带着记忆走出去了。
+@se bell.wav
+@shake strength=0.8 duration=450
+典律之声: 【零点倒计时二十秒！记录官希罗，立刻宣判唯一叛徒魔女！】
+: 黄金天平在头顶剧烈震颤！按规则献祭艾玛，她将永世冰封；
+: 可既然我们四个人都卷进了这场弑神叛逆——记录官的判词，真的只能写一个名字吗？！
+? 【全员共犯】掀翻审判席！宣告全员皆为共犯，集结四人魔力轰碎钟楼结界！ -> ending_dawn if clues >= 2
+? 【替她揽罪】向典律宣告“主谋是我”，把魔女烙印抢过来与艾玛共担永夜！ -> ending_midnight if trust.emma >= 1
+? 咬牙履行记录官职责，含泪落槌宣判艾玛为击碎沙漏的魔女 -> ending_sacrifice
