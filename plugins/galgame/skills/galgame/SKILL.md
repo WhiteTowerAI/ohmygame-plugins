@@ -19,7 +19,7 @@ characters/      .livliv live characters (breathe, blink, lip-sync, expressions)
 engine/          the engine: don't edit it
 ```
 
-The script format is in [references/script.md](references/script.md). Read it before writing a scene.
+The script format is in [references/script.md](references/script.md). Read it before writing a scene. You can also use the bundled `visual-novel` skill for route maps, affection thresholds, pacing and ending reachability, but always author scripts in `.gal` and run on this project's `engine/` (never write Ren'Py, Ink or Yarn Spinner code).
 
 ## How to work
 
