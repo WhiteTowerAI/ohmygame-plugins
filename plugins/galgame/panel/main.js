@@ -1,8 +1,7 @@
-// The Characters panel: the story's characters from characters.json. A list, the
-// selected character live on a stage, and beside it what they can do (to try
-// before the script uses it) and who they are in this story (to edit).
-// Characters come from the LivLiv characters that come with the plugin, or
-// from .livliv files the person puts in characters/.
+// The Characters panel: the story's characters from characters.json.
+// Left: cast list & creation entry points.
+// Center: live stage with all preview / tryout controls (backdrop, gaze, expressions, actions, mouth, snapshot).
+// Right: persistent character editor (profile, model swap/import, default framing, motion feel, remove).
 import { connect } from "/_ohmygame/plugin-ui.js";
 import { Player } from "./vendor/livliv-player/index.js";
 import { createSpeech } from "./vendor/livliv-player/voice.js";
@@ -19,9 +18,71 @@ const listJoin = locale === "zh-CN" ? "、" : ", ";
 document.documentElement.lang = host.locale;
 
 const CHARACTERS = "characters.json";
+const THEME_FILE = "theme.css";
 const COLORS = ["#e7799b", "#6b8fd6", "#e3a33b", "#5fb38a", "#9b7be0", "#d9634f", "#4fb0c6"];
+const DIALOGUE_PRESETS = {
+  soft: {
+    bgColor: "#fff8fb",
+    bgOpacity: 0.86,
+    borderColor: "#ffffff",
+    textColor: "#3b3343",
+    nameText: "#ffffff",
+    blur: 14,
+    radius: 28,
+    textSize: 38,
+    height: 290,
+    shadow: "0 18px 50px rgb(80 40 70 / 0.22)",
+    textShadow: "none",
+  },
+  gothic: {
+    bgColor: "#140e24",
+    bgOpacity: 0.86,
+    borderColor: "#deb868",
+    textColor: "#f7f1e8",
+    nameText: "#ffffff",
+    blur: 16,
+    radius: 20,
+    textSize: 38,
+    height: 290,
+    shadow: "0 20px 56px rgb(4 2 12 / 0.62)",
+    textShadow: "0 2px 8px rgb(0 0 0 / 0.55)",
+  },
+  minimal: {
+    bgColor: "#10121a",
+    bgOpacity: 0.78,
+    borderColor: "#ffffff",
+    textColor: "#f4f6ff",
+    nameText: "#ffffff",
+    blur: 18,
+    radius: 16,
+    textSize: 36,
+    height: 270,
+    shadow: "0 12px 34px rgb(0 0 0 / 0.34)",
+    textShadow: "0 1px 4px rgb(0 0 0 / 0.4)",
+  },
+  paper: {
+    bgColor: "#f8f0df",
+    bgOpacity: 0.94,
+    borderColor: "#cbb58c",
+    textColor: "#3d2f22",
+    nameText: "#fffaf0",
+    blur: 6,
+    radius: 12,
+    textSize: 38,
+    height: 285,
+    shadow: "0 16px 40px rgb(60 40 20 / 0.24)",
+    textShadow: "none",
+  },
+};
+const defaultDialogueTheme = () => ({ ...DIALOGUE_PRESETS.soft });
 // As the game's @look (engine/game.js): `free` lets the eyes wander; the stage's character stands centre, so "away" is to the right.
 const LOOKS = { player: [0, 0.05], away: [1, -0.3], left: [-1, 0], right: [1, 0] };
+const STRENGTHS = { light: 0.45, medium: 0.75, strong: 1 };
+const DEFAULT_SCALE = 0.9;
+const DEFAULT_Y = -0.04;
+const DEFAULT_FIT = "knee";
+const TUNING_KEYS = ["breath", "blink", "hair", "turn", "nod", "gaze", "expr", "mouth"];
+const DEFAULT_TUNING = Object.fromEntries(TUNING_KEYS.map((k) => [k, 1]));
 const app = document.getElementById("app");
 
 const h = (tag, attrs = {}, ...children) => {
@@ -41,9 +102,100 @@ const state = {
   error: "",
   selected: undefined,
   found: [],
+  voices: [],
   featured: [],
+  themeCss: "",
+  theme: defaultDialogueTheme(),
   ownWriteAt: 0,
+  bgMode: "soft", // soft | grid | dark
+  showDialogue: false,
+  previewTab: "expr", // expr | act | gaze | mouth
+  dockOpen: true,
+  castCollapsed: false,
+  openPanels: { framing: true, voice: false, tuning: false, dialogueTheme: false },
 };
+
+// ---------------------------------------------------------------------------
+// Icons
+
+function svgIcon(inner, size = 14) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.875");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = inner;
+  return svg;
+}
+
+const personIcon = () =>
+  svgIcon(
+    '<circle cx="12" cy="6" r="4"/><path d="M20 17.5C20 19.9853 20 22 12 22C4 22 4 19.9853 4 17.5C4 15.0147 7.58172 13 12 13C16.4183 13 20 15.0147 20 17.5Z"/>',
+    16,
+  );
+
+const speakerIcon = () =>
+  svgIcon(
+    '<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/>',
+    13,
+  );
+
+const resetIcon = () =>
+  svgIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', 13);
+
+const actionIcons = {
+  nod: () => svgIcon('<path d="M12 5v14"/><path d="M8.5 8.5L12 5l3.5 3.5"/><path d="M8.5 15.5L12 19l3.5-3.5"/>', 13),
+  shake: () => svgIcon('<path d="M5 12h14"/><path d="M8.5 8.5L5 12l3.5 3.5"/><path d="M15.5 8.5L19 12l-3.5 3.5"/>', 13),
+  tilt: () => svgIcon('<path d="M20 11a8 8 0 0 0-14-5"/><polyline points="6 2 6 7 11 7"/><circle cx="12" cy="14" r="2"/>', 13),
+  hop: () => svgIcon('<path d="M12 18V7"/><path d="M7.5 11.5L12 7l4.5 4.5"/><path d="M7 20h10"/>', 13),
+  shy: () => svgIcon('<path d="M12 20s-6.5-4.35-8.5-8.2A4.8 4.8 0 0 1 12 6.8a4.8 4.8 0 0 1 8.5 5C18.5 15.65 12 20 12 20z"/>', 12),
+};
+
+const actionIconFor = (id) => (actionIcons[id] ?? actionIcons.nod)();
+
+const trashIcon = () =>
+  svgIcon(
+    '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+    13,
+  );
+
+const cursorIcon = () => svgIcon('<path d="M5 3l14 9-6.5 1.5L10 20z"/>', 13);
+
+const headIcon = () =>
+  svgIcon('<circle cx="12" cy="10" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/><rect x="3" y="3" width="18" height="18" rx="4"/>', 13);
+
+const pauseIcon = () =>
+  svgIcon('<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>', 13);
+
+const playIcon = () => svgIcon('<polygon points="6 4 20 12 6 20 6 4"/>', 13);
+
+const eyeIcon = () =>
+  svgIcon('<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>', 13);
+
+const cameraIcon = () =>
+  svgIcon('<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>', 13);
+
+const swapIcon = () =>
+  svgIcon('<path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/>', 13);
+
+const uploadIcon = () =>
+  svgIcon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>', 13);
+
+const chevronDownIcon = () => svgIcon('<polyline points="6 9 12 15 18 9"/>', 13);
+const chevronUpIcon = () => svgIcon('<polyline points="18 15 12 9 6 15"/>', 13);
+const chevronLeftIcon = () => svgIcon('<polyline points="15 18 9 12 15 6"/>', 13);
+const chevronRightIcon = () => svgIcon('<polyline points="9 18 15 12 9 6"/>', 13);
+const moonIcon = () => svgIcon('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 12);
+const dialogueIcon = () => svgIcon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 13);
+
+const imageIcon = () => svgIcon('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>', 13);
+const starIcon = () => svgIcon('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>', 12);
+const closeSmallIcon = () => svgIcon('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 12);
 
 // ---------------------------------------------------------------------------
 // Files
@@ -68,8 +220,176 @@ async function read() {
   } catch {
     state.found = [];
   }
+  try {
+    const entries = await host.files.list("assets/voice");
+    state.voices = entries
+      .map((e) => (typeof e === "string" ? e : e.path ?? e.name))
+      .filter((p) => /\.(mp3|wav|ogg|m4a)$/i.test(p))
+      .map((p) => (p.startsWith("assets/voice/") ? p : `assets/voice/${p}`))
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    state.voices = [];
+  }
+  try {
+    state.themeCss = await host.files.text(THEME_FILE);
+    state.theme = parseThemeCss(state.themeCss);
+  } catch {
+    state.themeCss = "";
+    state.theme = defaultDialogueTheme();
+  }
   const chars = state.file?.characters ?? [];
   if (!chars.some((c) => c.name === state.selected)) state.selected = chars[0]?.name;
+}
+
+
+function hexToRgb(hex) {
+  const clean = String(hex || "").replace(/^#/, "").trim();
+  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return [255, 248, 251];
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
+}
+
+function rgbToHex(r, g, b) {
+  return (
+    "#" +
+    [r, g, b]
+      .map((v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))).toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
+function extractColorAndAlpha(cssValue, fallbackHex, fallbackAlpha = 1) {
+  const s = String(cssValue || "");
+  const rgbMatch = s.match(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+%?))?\s*\)/i);
+  if (rgbMatch) {
+    let alpha = fallbackAlpha;
+    if (rgbMatch[4] !== undefined) {
+      alpha = rgbMatch[4].endsWith("%") ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+    }
+    return {
+      hex: rgbToHex(rgbMatch[1], rgbMatch[2], rgbMatch[3]),
+      alpha: Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : fallbackAlpha)),
+    };
+  }
+  const hexMatch = s.match(/#([0-9a-f]{6}|[0-9a-f]{3})\b/i);
+  if (hexMatch) {
+    const raw = hexMatch[1];
+    const hex = "#" + (raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw.toLowerCase());
+    return { hex, alpha: fallbackAlpha };
+  }
+  return { hex: fallbackHex, alpha: fallbackAlpha };
+}
+
+function parsePx(cssValue, fallback, min, max) {
+  const m = String(cssValue || "").match(/(-?\d+(?:\.\d+)?)px/i);
+  if (!m) return fallback;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
+}
+
+function parseThemeCss(css) {
+  const out = defaultDialogueTheme();
+  const rootMatch = String(css || "").match(/:root\s*\{([\s\S]*?)\}/);
+  if (!rootMatch) return out;
+  const vars = {};
+  const re = /(--gal-[a-z-]+)\s*:\s*([^;]+);/g;
+  let m;
+  while ((m = re.exec(rootMatch[1]))) vars[m[1].trim()] = m[2].trim();
+  if (vars["--gal-box-bg"]) {
+    const { hex, alpha } = extractColorAndAlpha(vars["--gal-box-bg"], out.bgColor, out.bgOpacity);
+    out.bgColor = hex;
+    out.bgOpacity = Math.round(alpha * 100) / 100;
+  }
+  if (vars["--gal-box-border"]) {
+    const { hex } = extractColorAndAlpha(vars["--gal-box-border"], out.borderColor, 0.85);
+    out.borderColor = hex;
+  }
+  if (vars["--gal-text"]) {
+    const { hex } = extractColorAndAlpha(vars["--gal-text"], out.textColor, 1);
+    out.textColor = hex;
+  }
+  if (vars["--gal-name-text"]) {
+    const { hex } = extractColorAndAlpha(vars["--gal-name-text"], out.nameText, 1);
+    out.nameText = hex;
+  }
+  if (vars["--gal-box-shadow"]) out.shadow = vars["--gal-box-shadow"];
+  if (vars["--gal-text-shadow"]) out.textShadow = vars["--gal-text-shadow"];
+  if (vars["--gal-blur"]) out.blur = parsePx(vars["--gal-blur"], out.blur, 0, 28);
+  if (vars["--gal-radius"]) out.radius = parsePx(vars["--gal-radius"], out.radius, 0, 40);
+  if (vars["--gal-text-size"]) out.textSize = parsePx(vars["--gal-text-size"], out.textSize, 28, 52);
+  if (vars["--gal-box-height"]) out.height = parsePx(vars["--gal-box-height"], out.height, 200, 380);
+  return out;
+}
+
+function themeCssVars(theme) {
+  const [br, bg, bb] = hexToRgb(theme.bgColor);
+  const alpha = Math.max(0.15, Math.min(1, Number(theme.bgOpacity) || 0.86));
+  const [er, eg, eb] = hexToRgb(theme.borderColor);
+  const boxBg = `rgb(${br} ${bg} ${bb} / ${alpha.toFixed(2)})`;
+  const boxBorder = `2px solid rgb(${er} ${eg} ${eb} / 0.72)`;
+  return {
+    "--gal-text": theme.textColor,
+    "--gal-name-text": theme.nameText || "#ffffff",
+    "--gal-box-bg": boxBg,
+    "--gal-box-border": boxBorder,
+    "--gal-box-shadow": theme.shadow || "0 18px 50px rgb(0 0 0 / 0.28)",
+    "--gal-blur": `${Math.round(theme.blur)}px`,
+    "--gal-radius": `${Math.round(theme.radius)}px`,
+    "--gal-box-height": `${Math.round(theme.height)}px`,
+    "--gal-text-size": `${Math.round(theme.textSize)}px`,
+    "--gal-text-shadow": theme.textShadow || "none",
+  };
+}
+
+function updateThemeCssContent(existing, theme) {
+  const vars = themeCssVars(theme);
+  const src = String(existing || "").trim();
+  if (!src || !/:root\s*\{[\s\S]*?\}/.test(src)) {
+    const lines = Object.entries(vars).map(([k, v]) => `  ${k}: ${v};`);
+    return `/* The look of the game: change these to restyle the text box, choices, menus and title. */\n:root {\n${lines.join("\n")}\n}\n`;
+  }
+  return src.replace(/:root\s*\{([\s\S]*?)\}/, (_, body) => {
+    let nextBody = body;
+    for (const [k, v] of Object.entries(vars)) {
+      const re = new RegExp(`(${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*)([^;]+)(;)`);
+      if (re.test(nextBody)) {
+        nextBody = nextBody.replace(re, `$1${v}$3`);
+      } else {
+        nextBody = `${nextBody.replace(/\s*$/, "")}\n  ${k}: ${v};\n`;
+      }
+    }
+    return `:root {${nextBody}}`;
+  }) + "\n";
+}
+
+async function writeThemeCss(theme) {
+  state.theme = { ...theme };
+  const next = updateThemeCssContent(state.themeCss, state.theme);
+  if (next === state.themeCss) return;
+  state.themeCss = next;
+  state.ownWriteAt = Date.now();
+  await host.files.write(THEME_FILE, next);
+}
+
+function applyDialogueThemeToBox(box, theme) {
+  if (!box) return;
+  const vars = themeCssVars(theme);
+  const scale = 0.38;
+  box.style.setProperty("--dlg-bg", vars["--gal-box-bg"]);
+  box.style.setProperty("--dlg-border", vars["--gal-box-border"]);
+  box.style.setProperty("--dlg-shadow", vars["--gal-box-shadow"]);
+  box.style.setProperty("--dlg-blur", `${Math.round(theme.blur * 0.85)}px`);
+  box.style.setProperty("--dlg-radius", `${Math.max(4, Math.round(theme.radius * 0.55))}px`);
+  box.style.setProperty("--dlg-min-h", `${Math.max(76, Math.round(theme.height * scale))}px`);
+  box.style.setProperty("--dlg-text", vars["--gal-text"]);
+  box.style.setProperty("--dlg-name-text", vars["--gal-name-text"]);
+  box.style.setProperty("--dlg-text-size", `${Math.max(11.5, Math.round(theme.textSize * 0.36 * 10) / 10)}px`);
+  box.style.setProperty("--dlg-text-shadow", vars["--gal-text-shadow"]);
+}
+
+function syncStageDialogueTheme(stage) {
+  const box = stage?.querySelector(".stage-dialogue-box");
+  if (box) applyDialogueThemeToBox(box, state.theme);
 }
 
 async function writeCast() {
@@ -88,16 +408,122 @@ function uniqueName(name) {
 
 /** A model file in characters/ no other character uses: characters/sena.livliv, sena2.livliv… */
 function modelPath(base) {
+  const clean = String(base || "character").replace(/[^a-zA-Z0-9_-]/g, "") || "character";
   const taken = new Set([...(state.file?.characters ?? []).map((c) => c.model), ...state.found]);
   let n = 2;
-  let path = `characters/${base}.livliv`;
-  while (taken.has(path)) path = `characters/${base}${n++}.livliv`;
+  let path = `characters/${clean}.livliv`;
+  while (taken.has(path)) path = `characters/${clean}${n++}.livliv`;
   return path;
 }
 
 function nextColor() {
   const used = new Set((state.file?.characters ?? []).map((c) => c.color));
   return COLORS.find((c) => !used.has(c)) ?? COLORS[(state.file?.characters?.length ?? 0) % COLORS.length];
+}
+
+function spritesOf(c) {
+  const map = {};
+  if (c?.sprite && typeof c.sprite === "string") map.default = c.sprite;
+  if (c?.sprites && typeof c.sprites === "object") {
+    for (const [k, v] of Object.entries(c.sprites)) {
+      if (k && typeof v === "string" && v) map[k] = v;
+    }
+  }
+  return map;
+}
+
+function hasSprites(c) {
+  return Boolean(!c?.model && Object.keys(spritesOf(c)).length);
+}
+
+const spriteUrls = new Map(); // image path -> Promise<object URL | undefined>
+function spriteUrlFor(path) {
+  if (!spriteUrls.has(path)) {
+    spriteUrls.set(
+      path,
+      host.files
+        .read(path)
+        .then((blob) => URL.createObjectURL(blob))
+        .catch(() => undefined),
+    );
+  }
+  return spriteUrls.get(path);
+}
+
+function isAssetReferenced(path) {
+  if (!path) return false;
+  for (const ch of state.file?.characters ?? []) {
+    if (ch.model === path) return true;
+    if (Object.values(spritesOf(ch)).includes(path)) return true;
+  }
+  return false;
+}
+
+async function deleteUnreferencedAssets(paths) {
+  for (const p of new Set(paths.filter(Boolean))) {
+    if (p.startsWith("characters/") && !isAssetReferenced(p)) {
+      await host.files.delete(p).catch(() => {});
+      avatars.delete(p);
+      spriteUrls.delete(p);
+    }
+  }
+}
+
+const SPRITE_KEY_PATTERNS = [
+  ["default", /(?:^|[-_\s])(default|normal|neutral|base|idle|stand|默认|普通|立绘)$/i],
+  ["smile", /(?:^|[-_\s])(smile|happy|joy|grin|笑|微笑|开心|高兴)$/i],
+  ["shy", /(?:^|[-_\s])(shy|blush|embarrassed|害羞|脸红|羞)$/i],
+  ["angry", /(?:^|[-_\s])(angry|mad|rage|furious|生气|愤怒|怒)$/i],
+  ["sad", /(?:^|[-_\s])(sad|cry|crying|tear|depressed|难过|伤心|哭|悲伤)$/i],
+  ["surprised", /(?:^|[-_\s])(surprised|surprise|shock|shocked|惊讶|吃惊|惊)$/i],
+  ["laugh", /(?:^|[-_\s])(laugh|laughing|lol|大笑|哈哈)$/i],
+  ["smirk", /(?:^|[-_\s])(smirk|evil|grin|坏笑|得意|邪笑)$/i],
+  ["puffed", /(?:^|[-_\s])(puffed|pout|鼓脸|嘟嘴|气鼓鼓)$/i],
+  ["tongue_out", /(?:^|[-_\s])(tongue|tongue_out|blep|吐舌|调皮)$/i],
+  ["starry_eyes", /(?:^|[-_\s])(starry|starry_eyes|sparkle|星星眼|闪亮)$/i],
+  ["raised_brow", /(?:^|[-_\s])(raised_brow|brow|doubt|suspicious|挑眉|怀疑)$/i],
+];
+
+function sanitizeExprKey(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/[\s:\[\]@#?"=,;{}()]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 24);
+}
+
+function inferSpriteKey(filename, usedKeys) {
+  const stem = String(filename || "").replace(/\.[^.]+$/, "").trim();
+  let key = "";
+  for (const [stdKey, re] of SPRITE_KEY_PATTERNS) {
+    if (re.test(stem)) {
+      key = stdKey;
+      break;
+    }
+  }
+  if (!key) {
+    const parts = stem.split(/[-_\s]+/).filter(Boolean);
+    const tail = parts.length > 1 ? parts[parts.length - 1] : "";
+    if (!usedKeys.has("default")) key = "default";
+    else key = sanitizeExprKey(tail || stem) || "expr";
+  }
+  if (!usedKeys.has(key)) return key;
+  let n = 2;
+  while (usedKeys.has(`${key}${n}`)) n++;
+  return `${key}${n}`;
+}
+
+function spriteFilePath(charName, key, ext) {
+  const cleanChar = String(charName || "char").replace(/[^a-zA-Z0-9_-]/g, "") || "char";
+  const cleanKey = String(key || "default").replace(/[^a-zA-Z0-9_-]/g, "") || "img";
+  const taken = new Set();
+  for (const ch of state.file?.characters ?? []) {
+    for (const p of Object.values(spritesOf(ch))) taken.add(p);
+  }
+  let n = 2;
+  let path = `characters/sprites/${cleanChar}_${cleanKey}.${ext}`;
+  while (taken.has(path)) path = `characters/sprites/${cleanChar}_${cleanKey}${n++}.${ext}`;
+  return path;
 }
 
 async function addCharacter({ name: wanted, model, blob, file }) {
@@ -109,7 +535,9 @@ async function addCharacter({ name: wanted, model, blob, file }) {
     state.ownWriteAt = Date.now();
     await host.files.write(path, blob);
   }
-  state.file.characters.push({ name, model: path, color: nextColor(), persona: "" });
+  const entry = { name, color: nextColor(), persona: "" };
+  if (path) entry.model = path;
+  state.file.characters.push(entry);
   await writeCast();
   state.selected = name;
   await read();
@@ -117,14 +545,200 @@ async function addCharacter({ name: wanted, model, blob, file }) {
   host.request("ui.toast", { message: t.added(name), tone: "success" }).catch(() => {});
 }
 
+async function addStaticCharacter(files) {
+  const list = [...files].filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
+  if (!list.length) return;
+  if (!state.file) state.file = { characters: [] };
+  const firstStem = list[0].name.replace(/\.[^.]+$/, "");
+  const baseName = firstStem.split(/[-_\s]+/)[0] || t.newTextCharName;
+  const name = uniqueName(sanitizeExprKey(baseName) || t.newTextCharName);
+  const sprites = {};
+  const usedKeys = new Set();
+  for (const file of list) {
+    const ext = (file.name.match(/\.([a-z0-9]+)$/i)?.[1] || "png").toLowerCase();
+    const key = inferSpriteKey(file.name, usedKeys);
+    usedKeys.add(key);
+    const path = spriteFilePath(name, key, ext);
+    state.ownWriteAt = Date.now();
+    await host.files.write(path, file);
+    spriteUrls.delete(path);
+    sprites[key] = path;
+  }
+  if (!sprites.default) {
+    const [firstKey, firstPath] = Object.entries(sprites)[0];
+    delete sprites[firstKey];
+    sprites.default = firstPath;
+  }
+  state.file.characters.push({ name, color: nextColor(), persona: "", sprites });
+  await writeCast();
+  state.selected = name;
+  pose.expr = null;
+  await read();
+  render();
+  host.request("ui.toast", { message: t.added(name), tone: "success" }).catch(() => {});
+}
+
+async function importSpritesFor(c, files) {
+  const list = [...files].filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
+  if (!list.length) return;
+  const live = state.file?.characters.find((x) => x.name === c.name);
+  if (!live) return;
+  const oldModel = live.model;
+  const sprites = spritesOf(live);
+  const usedKeys = new Set(Object.keys(sprites));
+  for (const file of list) {
+    const ext = (file.name.match(/\.([a-z0-9]+)$/i)?.[1] || "png").toLowerCase();
+    const key = inferSpriteKey(file.name, usedKeys);
+    usedKeys.add(key);
+    const path = spriteFilePath(live.name, key, ext);
+    state.ownWriteAt = Date.now();
+    await host.files.write(path, file);
+    spriteUrls.delete(path);
+    sprites[key] = path;
+  }
+  if (!sprites.default) {
+    const [firstKey, firstPath] = Object.entries(sprites)[0];
+    delete sprites[firstKey];
+    sprites.default = firstPath;
+  }
+  delete live.model;
+  delete live.sprite;
+  delete c.model;
+  delete c.sprite;
+  live.sprites = sprites;
+  c.sprites = sprites;
+  await writeCast();
+  if (oldModel) {
+    await deleteUnreferencedAssets([oldModel]);
+    loaded = { model: undefined };
+  }
+  pose.expr = null;
+  await read();
+  render();
+  host.request("ui.toast", { message: t.spriteAdded(list.length), tone: "success" }).catch(() => {});
+}
+
+async function replaceModel(c, { blob, file }) {
+  const live = state.file?.characters.find((x) => x.name === c.name);
+  if (!live) return;
+  const oldAssets = [live.model, ...Object.values(spritesOf(live))];
+  const newPath = modelPath(file);
+  state.ownWriteAt = Date.now();
+  await host.files.write(newPath, blob);
+  live.model = newPath;
+  c.model = newPath;
+  delete live.sprite;
+  delete live.sprites;
+  delete c.sprite;
+  delete c.sprites;
+  await writeCast();
+  await deleteUnreferencedAssets(oldAssets.filter((p) => p !== newPath));
+  avatars.delete(newPath);
+  loaded = { model: undefined };
+  await read();
+  render();
+  host.request("ui.toast", { message: t.modelUpdated(c.name), tone: "success" }).catch(() => {});
+}
+
+async function detachModel(c) {
+  const ok = await host
+    .request("ui.confirm", {
+      title: t.detachModelTitle(c.name),
+      message: t.detachModelMessage,
+      confirmLabel: t.detachModel,
+    })
+    .catch(() => false);
+  if (!ok) return;
+  const live = state.file?.characters.find((x) => x.name === c.name);
+  if (!live) return;
+  const oldAssets = [live.model, ...Object.values(spritesOf(live))];
+  delete live.model;
+  delete live.sprite;
+  delete live.sprites;
+  delete c.model;
+  delete c.sprite;
+  delete c.sprites;
+  await writeCast();
+  await deleteUnreferencedAssets(oldAssets);
+  loaded = { model: undefined };
+  pose.expr = null;
+  await read();
+  render();
+}
+
+function pickLocalLivliv({ mode = "add", target, allowImages = false } = {}) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = allowImages ? ".livliv,.png,.webp,.jpg,.jpeg" : ".livliv";
+  input.multiple = allowImages;
+  input.addEventListener("change", async () => {
+    const files = [...(input.files ?? [])];
+    if (!files.length) return;
+    const livliv = files.find((f) => /\.livliv$/i.test(f.name));
+    if (livliv) {
+      const base = livliv.name.replace(/\.livliv$/i, "") || "character";
+      if (mode === "replace" && target) await replaceModel(target, { blob: livliv, file: base });
+      else await addCharacter({ name: base, blob: livliv, file: base });
+      return;
+    }
+    const imgs = files.filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
+    if (imgs.length) {
+      if (mode === "replace" && target) await importSpritesFor(target, imgs);
+      else await addStaticCharacter(imgs);
+    }
+  });
+  input.click();
+}
+
+function pickSpriteImages(target) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".png,.webp,.jpg,.jpeg,image/*";
+  input.multiple = true;
+  input.addEventListener("change", async () => {
+    const files = [...(input.files ?? [])];
+    if (files.length && target) await importSpritesFor(target, files);
+  });
+  input.click();
+}
+
+function voicePath(base, ext) {
+  const clean = String(base || "voice").replace(/[^a-zA-Z0-9_-]/g, "_").replace(/^_+|_+$/g, "") || "voice";
+  const taken = new Set(state.voices);
+  let n = 2;
+  let path = `assets/voice/${clean}.${ext}`;
+  while (taken.has(path)) path = `assets/voice/${clean}${n++}.${ext}`;
+  return path;
+}
+
+function pickLocalVoice() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".mp3,.wav,.ogg,.m4a,audio/*";
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const match = file.name.match(/^(.*)\.([a-z0-9]+)$/i);
+    const base = match?.[1] || "voice";
+    const ext = (match?.[2] || "mp3").toLowerCase();
+    const path = voicePath(base, ext);
+    state.ownWriteAt = Date.now();
+    await host.files.write(path, file);
+    voiceUrls.delete(path);
+    await read();
+    render();
+    host.request("ui.toast", { message: t.voiceImported(path.split("/").pop()), tone: "success" }).catch(() => {});
+  });
+  input.click();
+}
+
 async function removeCharacter(c) {
   const ok = await host.request("ui.confirm", { title: t.removeTitle(c.name), message: t.removeMessage, confirmLabel: t.remove }).catch(() => false);
   if (!ok) return;
+  const oldAssets = [c.model, ...Object.values(spritesOf(c))];
   state.file.characters = state.file.characters.filter((x) => x.name !== c.name);
   await writeCast();
-  if (c.model?.startsWith("characters/") && !state.file.characters.some((x) => x.model === c.model)) {
-    await host.files.delete(c.model).catch(() => {});
-  }
+  await deleteUnreferencedAssets(oldAssets);
   state.selected = undefined;
   await read();
   render();
@@ -161,20 +775,6 @@ async function renameCharacter(live, name) {
 // ---------------------------------------------------------------------------
 // Portraits for the list, read from each package once.
 
-/** Solar's linear "user" icon, at 16px with the app's 1.25px stroke: a character with no portrait. */
-function personIcon() {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "16");
-  svg.setAttribute("height", "16");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.875");
-  svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = '<circle cx="12" cy="6" r="4"/><path d="M20 17.5C20 19.9853 20 22 12 22C4 22 4 19.9853 4 17.5C4 15.0147 7.58172 13 12 13C16.4183 13 20 15.0147 20 17.5Z"/>';
-  return svg;
-}
-
 const avatars = new Map(); // model path → Promise<object URL | undefined>
 
 function avatarFor(model) {
@@ -194,13 +794,200 @@ function avatarFor(model) {
 // The live preview: one player, loaded with the selected character.
 
 const stageCanvas = h("canvas", { class: "stage-canvas" });
+const VOWEL_SHAPES = [0.65, 0.25, -0.45, 0.5, -0.6, 0.1, 0.72, -0.25];
+let ttsTalkUntil = 0;
+let ttsTalkPhase = 0;
+let ttsTalkLevel = 0;
+let ttsTalkVowel = 0;
+let ttsTalkVowelTarget = 0;
+
 let player;
 let speech;
 try {
   player = new Player(stageCanvas, { maxPixelRatio: 2, followPointer: false, lang: host.locale });
   speech = createSpeech(player);
+  player.use({
+    order: 11,
+    update(frame) {
+      if (speech.busy) {
+        ttsTalkLevel = 0;
+        return;
+      }
+      const dt = Math.min(0.1, frame.dt || 1 / 60);
+      const active = performance.now() < ttsTalkUntil;
+      let target = 0;
+      if (active) {
+        ttsTalkPhase += dt * 24;
+        const s = Math.sin(ttsTalkPhase);
+        const amp = 0.72 + 0.24 * Math.sin(ttsTalkPhase * 0.37);
+        target = s > 0 ? Math.min(0.95, Math.max(0, Math.pow(s, 0.8) * amp)) : 0;
+      } else {
+        ttsTalkVowelTarget = 0;
+      }
+      ttsTalkLevel += (target - ttsTalkLevel) * Math.min(1, dt * (target > ttsTalkLevel ? 34 : 30));
+      ttsTalkVowel += (ttsTalkVowelTarget - ttsTalkVowel) * Math.min(1, dt * 14);
+      if (ttsTalkLevel > 0.01) {
+        frame.params.mouthOpen = Math.max(frame.params.mouthOpen, ttsTalkLevel);
+        frame.params.vowel = ttsTalkVowel;
+      }
+    },
+  });
 } catch {
   player = undefined;
+}
+
+const voiceUrls = new Map(); // assets/voice/... -> Promise<objectURL | undefined>
+function voiceUrlFor(path) {
+  if (!voiceUrls.has(path)) {
+    voiceUrls.set(
+      path,
+      host.files
+        .read(path)
+        .then((blob) => URL.createObjectURL(blob))
+        .catch(() => undefined),
+    );
+  }
+  return voiceUrls.get(path);
+}
+
+const speechApi = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
+let cachedSystemVoices = [];
+let ttsAuditionToken = 0;
+let ttsMouthTimer = 0;
+let activeTtsBtn = null;
+
+const FEMALE_VOICE_RE = /xiaoxiao|xiaoyi|huihui|yaoyao|tingting|meijia|sinji|yu-shu|lili|samantha|zira|aria|jenny|ava|allison|female/i;
+const MALE_VOICE_RE = /yunxi|yunjian|yunyang|yunxia|kangkang|yating|daniel|alex|david|guy|mark|male/i;
+const voiceListeners = new Set();
+
+function refreshSystemVoices() {
+  if (!speechApi) return [];
+  cachedSystemVoices = speechApi.getVoices() ?? [];
+  for (const fn of [...voiceListeners]) fn();
+  return cachedSystemVoices;
+}
+if (speechApi) {
+  refreshSystemVoices();
+  speechApi.addEventListener?.("voiceschanged", refreshSystemVoices);
+}
+
+function listSystemVoices() {
+  const all = cachedSystemVoices.length ? cachedSystemVoices : refreshSystemVoices();
+  const isZh = locale === "zh-CN";
+  return [...all].sort((a, b) => {
+    const aMatch = (a.lang || "").toLowerCase().startsWith(isZh ? "zh" : "en") ? 0 : 1;
+    const bMatch = (b.lang || "").toLowerCase().startsWith(isZh ? "zh" : "en") ? 0 : 1;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    return (a.name || "").localeCompare(b.name || "");
+  });
+}
+
+/** Clean up verbose Windows voice names (e.g. 'Microsoft Xiaoxiao Online (Natural) - Chinese (Mainland)'). */
+function formatVoiceLabel(v) {
+  const clean = String(v.name || "")
+    .replace(/^Microsoft\s+/i, "")
+    .replace(/\s+Online\s*\(Natural\)/i, "")
+    .replace(/\s+-\s+.*$/, "")
+    .trim();
+  const tags = [v.localService === false ? t.ttsOnlineTag : "", v.lang].filter(Boolean).join(" · ");
+  return tags ? `${clean || v.name} (${tags})` : clean || v.name;
+}
+
+function resolveSystemVoice(wanted) {
+  const voices = listSystemVoices();
+  if (!voices.length) return null;
+  const isZh = locale === "zh-CN";
+  const mandarin = isZh ? voices.filter((v) => /^zh[-_]cn/i.test(v.lang || "")) : [];
+  const pool = mandarin.length ? mandarin : voices.filter((v) => (v.lang || "").toLowerCase().startsWith(isZh ? "zh" : "en"));
+  const activePool = pool.length ? pool : voices;
+  const w = String(wanted || "").trim();
+  if (w) {
+    const lower = w.toLowerCase();
+    if (lower === "female" || lower === "male") {
+      const re = lower === "female" ? FEMALE_VOICE_RE : MALE_VOICE_RE;
+      const byGender = activePool.filter((v) => re.test(v.name || ""));
+      if (byGender.length) {
+        return byGender.find((v) => /natural|neural|enhanced|premium|online/i.test(v.name || "")) ?? byGender[0];
+      }
+    } else {
+      const match =
+        activePool.find((v) => v.name === w) ??
+        activePool.find((v) => v.name.toLowerCase().includes(lower)) ??
+        voices.find((v) => v.name.toLowerCase().includes(lower));
+      if (match) return match;
+    }
+  }
+  return activePool.find((v) => /xiaoxiao|yunxi|tingting|neural|natural|enhanced|premium|samantha/i.test(v.name || "")) ?? activePool[0];
+}
+
+function stopAllSpeech() {
+  ttsAuditionToken++;
+  clearInterval(ttsMouthTimer);
+  ttsMouthTimer = 0;
+  ttsTalkUntil = 0;
+  if (activeTtsBtn) {
+    activeTtsBtn.classList.remove("playing");
+    activeTtsBtn = null;
+  }
+  if (speechApi) {
+    try {
+      speechApi.cancel();
+    } catch {}
+  }
+  speech?.stop();
+}
+
+function auditionTts(c, btn, { voiceName, pitch, rate, enabled } = {}) {
+  const isEnabled = enabled !== undefined ? enabled : c.tts !== false;
+  if (!speechApi || !isEnabled || !listSystemVoices().length) return;
+  if (activeTtsBtn === btn && btn) {
+    stopAllSpeech();
+    return;
+  }
+  stopAllSpeech();
+  const token = ++ttsAuditionToken;
+  const utter = new SpeechSynthesisUtterance(t.ttsSampleLine(c.name));
+  const wanted = voiceName !== undefined ? voiceName : c.ttsVoice;
+  const matched = resolveSystemVoice(wanted);
+  if (matched) utter.voice = matched;
+  utter.lang = matched?.lang || (locale === "zh-CN" ? "zh-CN" : "en-US");
+  const p = Number(pitch !== undefined ? pitch : c.ttsPitch ?? 1);
+  const r = Number(rate !== undefined ? rate : c.ttsRate ?? 1);
+  utter.pitch = Math.min(1.3, Math.max(0.75, Number.isFinite(p) ? p : 1));
+  utter.rate = Math.min(1.45, Math.max(0.7, Number.isFinite(r) ? r : 1));
+  if (btn) {
+    activeTtsBtn = btn;
+    btn.classList.add("playing");
+  }
+  const pulse = () => {
+    if (token !== ttsAuditionToken) return;
+    ttsTalkVowelTarget = VOWEL_SHAPES[Math.floor(Math.random() * VOWEL_SHAPES.length)];
+    ttsTalkUntil = performance.now() + 260;
+  };
+  const done = () => {
+    if (token !== ttsAuditionToken) return;
+    clearInterval(ttsMouthTimer);
+    ttsMouthTimer = 0;
+    ttsTalkUntil = 0;
+    if (activeTtsBtn === btn) {
+      btn?.classList.remove("playing");
+      activeTtsBtn = null;
+    }
+  };
+  utter.onstart = () => {
+    if (token !== ttsAuditionToken) return;
+    pulse();
+    clearInterval(ttsMouthTimer);
+    ttsMouthTimer = setInterval(pulse, 160);
+  };
+  utter.onboundary = pulse;
+  utter.onend = done;
+  utter.onerror = done;
+  try {
+    speechApi.speak(utter);
+  } catch {
+    done();
+  }
 }
 
 // Clicking the character pokes what's soft there (ears, cheeks, swaying parts).
@@ -213,24 +1000,109 @@ stageCanvas.addEventListener("pointerdown", (event) => {
 /** What is loaded: the model's path, the player's info, and what model.json adds. */
 let loaded = { model: undefined };
 /** The preview's state, reset with each character. */
-let pose = { expr: null, look: "player", doze: false, fit: "knee" };
+let pose = {
+  expr: null,
+  look: "player",
+  doze: false,
+  lastAct: null,
+  fit: DEFAULT_FIT,
+  strength: "strong",
+  paused: false,
+};
+let closeSnapshotMenu = null;
+
+
+function applyLook(id) {
+  if (!player) return;
+  if (id === "follow") {
+    player.followPointer = "page";
+    player.lookAt(null);
+    return;
+  }
+  player.followPointer = false;
+  player.onLeave?.();
+  const at = LOOKS[id];
+  if (at) player.lookAt(...at);
+  else player.lookAt(null);
+}
+
+function applyCharacterFraming(c) {
+  if (!player) return;
+  player.view.fit = c.fit ?? DEFAULT_FIT;
+  player.view.zoom = Number.isFinite(Number(c.scale)) ? Number(c.scale) : DEFAULT_SCALE;
+  player.view.y = Number.isFinite(Number(c.y)) ? Number(c.y) : DEFAULT_Y;
+  player.view.head = false;
+}
+
+function applyCharacterTuning(c) {
+  if (!player) return;
+  player.setTuning({ ...DEFAULT_TUNING, ...(c.tuning ?? {}) });
+}
+
+function resetPose(c) {
+  pose = {
+    expr: null,
+    look: "player",
+    doze: false,
+    lastAct: null,
+    fit: c?.fit ?? DEFAULT_FIT,
+    strength: "strong",
+    paused: false,
+  };
+  stopAllSpeech();
+  if (!player || !loaded.info) return;
+  player.play();
+  player.setExpression(null);
+  player.setAway(false);
+  applyLook("player");
+  if (c) applyCharacterFraming(c);
+}
+
+function exportSnapshot(c, { head = false } = {}) {
+  if (!player || !loaded.info) return;
+  const prevHead = Boolean(player.view.head);
+  if (head !== prevHead) player.view.head = head;
+  const dataUrl = player.snapshot();
+  if (head !== prevHead) {
+    player.view.head = prevHead;
+    player.resize?.();
+  }
+  const stem = `${c.name || "character"}${head ? "-head" : ""}`;
+  const a = document.createElement("a");
+  a.href = dataUrl;
+  a.download = `${stem}.png`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  host.request("ui.toast", { message: t.snapshotSaved(stem), tone: "success" }).catch(() => {});
+}
 
 function load(c) {
   if (loaded.model === c.model) return loaded.loading;
   const current = { model: c.model };
   loaded = current;
-  pose = { expr: null, look: "player", doze: false, fit: c.fit ?? "knee" };
-  speech?.stop();
+  pose = {
+    expr: null,
+    look: "player",
+    doze: false,
+    lastAct: null,
+    fit: c.fit ?? DEFAULT_FIT,
+    strength: "strong",
+    paused: false,
+  };
+  stopAllSpeech();
   current.loading = (async () => {
     try {
       const blob = await host.files.read(c.model);
       const [info, json] = await Promise.all([player.load(blob), readModelJson(blob).catch(() => undefined)]);
       if (loaded !== current) return;
+      player.play();
+      player.followPointer = false;
+      player.onLeave?.();
       player.setAway(false);
-      // On stage they first look at the player, as @show does.
-      player.lookAt(...LOOKS.player);
-      player.view.fit = pose.fit;
-      player.view.zoom = 0.95;
+      applyLook("player");
+      applyCharacterFraming(c);
+      applyCharacterTuning(c);
       current.extra = describeModel(json);
       current.info = info;
     } catch (error) {
@@ -252,7 +1124,11 @@ function render() {
         "div",
         { class: "empty" },
         state.error && !state.file ? h("omg-banner", { tone: "warning" }, state.error) : undefined,
-        h("omg-empty", { heading: t.noCast, description: t.noCastHint }, h("omg-button", { variant: "primary", onclick: openGallery }, t.add)),
+        h(
+          "omg-empty",
+          { heading: t.noCast, description: t.noCastHint },
+          h("omg-button", { variant: "primary", onclick: () => openGallery({ mode: "add" }) }, t.add),
+        ),
         foundRows(),
       ),
     );
@@ -260,37 +1136,111 @@ function render() {
   }
   const selected = chars.find((c) => c.name === state.selected) ?? chars[0];
   state.selected = selected.name;
-  app.replaceChildren(h("div", { class: "panel" }, castList(chars, selected), ...detail(selected)));
+  const panel = h("div", { class: "panel" + (state.castCollapsed ? " cast-collapsed" : "") });
+  panel.append(castList(chars, selected, panel), ...detail(selected));
+  app.replaceChildren(panel);
 }
 
-function castList(chars, selected) {
+function castSubtext(c) {
+  const firstLine = (c.persona ?? "").trim().split(/\r?\n/)[0] ?? "";
+  if (firstLine) return firstLine;
+  if (c.model) return t.liveRole;
+  const spriteCount = Object.keys(spritesOf(c)).length;
+  if (spriteCount) return t.staticRole(spriteCount);
+  return t.textOnlyRole;
+}
+
+function castList(chars, selected, panel) {
   const item = (c) => {
     const portrait = h("span", { class: "portrait", style: `--who:${c.color ?? "var(--color-text-tertiary)"}` }, personIcon());
     if (c.model) {
       avatarFor(c.model).then((url) => {
         if (url) portrait.replaceChildren(h("img", { src: url, alt: "" }));
       });
+    } else {
+      const sprites = spritesOf(c);
+      const thumbPath = sprites.default ?? Object.values(sprites)[0];
+      if (thumbPath) {
+        spriteUrlFor(thumbPath).then((url) => {
+          if (url) portrait.replaceChildren(h("img", { src: url, alt: "" }));
+        });
+      }
     }
     return h(
       "button",
       {
         class: "cast-item" + (c === selected ? " selected" : ""),
         type: "button",
+        title: c.name,
+        "aria-label": c.name,
         "aria-current": c === selected ? "true" : undefined,
+        style: `--who:${c.color ?? "var(--color-text-tertiary)"}`,
         onclick: () => {
           state.selected = c.name;
+          pose.expr = null;
+          pose.lastAct = null;
           render();
         },
       },
       portrait,
-      h("span", { class: "cast-name", title: c.name }, c.name),
+      h(
+        "span",
+        { class: "cast-meta" },
+        h(
+          "span",
+          { class: "cast-title-row" },
+          h("span", { class: "cast-name", title: c.name }, c.name),
+          h("span", { class: "cast-dot", "aria-hidden": "true" }),
+        ),
+        h("span", { class: "cast-sub" }, castSubtext(c)),
+      ),
     );
   };
+  const toggleBtn = h(
+    "button",
+    {
+      class: "cast-collapse-btn",
+      type: "button",
+      title: state.castCollapsed ? t.expandCast : t.collapseCast,
+      "aria-label": state.castCollapsed ? t.expandCast : t.collapseCast,
+      "aria-expanded": String(!state.castCollapsed),
+      onclick: () => {
+        state.castCollapsed = !state.castCollapsed;
+        panel.classList.toggle("cast-collapsed", state.castCollapsed);
+        const label = state.castCollapsed ? t.expandCast : t.collapseCast;
+        toggleBtn.title = label;
+        toggleBtn.setAttribute("aria-label", label);
+        toggleBtn.setAttribute("aria-expanded", String(!state.castCollapsed));
+        toggleBtn.replaceChildren(state.castCollapsed ? chevronRightIcon() : chevronLeftIcon());
+      },
+    },
+    state.castCollapsed ? chevronRightIcon() : chevronLeftIcon(),
+  );
   return h(
     "nav",
     { class: "cast-list", "aria-label": t.title },
-    ...chars.map(item),
-    h("button", { class: "cast-item add", type: "button", onclick: openGallery }, h("span", { class: "portrait plus", "aria-hidden": "true" }, "+"), h("span", { class: "cast-name" }, t.add)),
+    h(
+      "div",
+      { class: "cast-head" },
+      h("span", { class: "cast-head-title" }, t.title),
+      h(
+        "span",
+        { class: "cast-head-right" },
+        h("span", { class: "cast-count" }, String(chars.length)),
+        toggleBtn,
+      ),
+    ),
+    h("div", { class: "cast-items" }, ...chars.map(item)),
+    h(
+      "div",
+      { class: "cast-actions" },
+      h(
+        "button",
+        { class: "cast-add-btn", type: "button", title: t.add, "aria-label": t.add, onclick: () => openGallery({ mode: "add" }) },
+        h("span", { class: "cast-add-plus", "aria-hidden": "true" }, "+"),
+        h("span", { class: "cast-add-label" }, t.add),
+      ),
+    ),
     foundRows(),
   );
 }
@@ -304,46 +1254,1026 @@ function foundRows() {
     h("div", { class: "group-label" }, t.found),
     ...state.found.map((p) => {
       const base = p.split("/").pop().replace(/\.livliv$/i, "");
-      return h("div", { class: "found-row" }, h("span", { class: "found-name", title: p }, base), h("button", { class: "btn small", type: "button", onclick: () => addCharacter({ name: base, model: p }) }, t.addFound));
+      return h(
+        "div",
+        { class: "found-row" },
+        h("span", { class: "found-name", title: p }, base),
+        h("button", { class: "btn small", type: "button", onclick: () => addCharacter({ name: base, model: p }) }, t.addFound),
+      );
     }),
   );
 }
 
+let activeStageSprite = null;
+
+function applyStageSpriteFraming(c, { scale, y } = {}) {
+  if (!activeStageSprite?.pos) return;
+  const z = Number.isFinite(Number(scale ?? c?.scale)) ? Number(scale ?? c?.scale) : DEFAULT_SCALE;
+  const oy = Number.isFinite(Number(y ?? c?.y)) ? Number(y ?? c?.y) : DEFAULT_Y;
+  activeStageSprite.pos.style.transform = `translate3d(0, ${(-oy * 45).toFixed(2)}%, 0) scale(${z})`;
+}
+
+function playStageSpriteAct(el, name, strength = 1) {
+  if (!el) return;
+  const s = Math.min(1.5, Math.max(0.25, Number(strength) || 1));
+  const frames = {
+    nod: [
+      { transform: "translate3d(0,0,0) rotate(0deg)" },
+      { transform: `translate3d(0,${Math.round(14 * s)}px,0) rotate(${(1.2 * s).toFixed(2)}deg)` },
+      { transform: "translate3d(0,0,0) rotate(0deg)" },
+    ],
+    shake: [
+      { transform: "translate3d(0,0,0)" },
+      { transform: `translate3d(${-Math.round(12 * s)}px,0,0)` },
+      { transform: `translate3d(${Math.round(12 * s)}px,0,0)` },
+      { transform: `translate3d(${-Math.round(7 * s)}px,0,0)` },
+      { transform: "translate3d(0,0,0)" },
+    ],
+    tilt: [
+      { transform: "rotate(0deg)" },
+      { transform: `rotate(${(5.5 * s).toFixed(2)}deg)` },
+      { transform: "rotate(0deg)" },
+    ],
+    hop: [
+      { transform: "translate3d(0,0,0) scale(1,1)" },
+      { transform: `translate3d(0,${-Math.round(24 * s)}px,0) scale(${(1 - 0.02 * s).toFixed(3)},${(1 + 0.03 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1,1)" },
+    ],
+    shy: [
+      { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
+      { transform: `translate3d(0,${Math.round(8 * s)}px,0) rotate(${(-3.2 * s).toFixed(2)}deg) scale(${(1 - 0.025 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
+    ],
+  }[name];
+  if (!frames) return;
+  el.animate(frames, { duration: name === "shake" ? 340 : 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+}
+
 function detail(c) {
-  const stage = h("div", { class: "stage" });
+  const stage = h("div", { class: `stage bg-${state.bgMode}`, style: `--who:${c.color ?? COLORS[0]}` });
   const inspector = h("aside", { class: "inspector" });
   const draw = () => {
     if (state.selected !== c.name) return;
-    stage.replaceChildren(...stageParts(c));
-    inspector.replaceChildren(...inspectorParts(c));
+    stage.className = `stage bg-${state.bgMode}`;
+    stage.style.setProperty("--who", c.color ?? COLORS[0]);
+    stage.replaceChildren(...stageParts(c, draw));
+    inspector.replaceChildren(...inspectorParts(c, stage, draw));
   };
   if (c.model && player && (loaded.model !== c.model || !loaded.info)) load(c)?.then(() => loaded.model === c.model && draw());
   draw();
   return [stage, inspector];
 }
 
-function stageParts(c) {
-  if (!c.model) return [h("div", { class: "stage-note" }, t.noModel)];
-  if (!player) return [h("div", { class: "stage-note" }, t.unsupported)];
+// ---------------------------------------------------------------------------
+// Center Stage: Pure Preview & Tryout Controls
+
+function stageParts(c, draw) {
+  activeStageSprite = null;
+  const iconBtn = (icon, label, active, onclick) =>
+    h(
+      "button",
+      {
+        class: "stage-icon-btn" + (active ? " on" : ""),
+        type: "button",
+        title: label,
+        "aria-label": label,
+        "aria-pressed": active !== undefined ? String(Boolean(active)) : undefined,
+        onclick,
+      },
+      icon,
+    );
+
+  const bgSegment = () =>
+    h(
+      "div",
+      { class: "stage-seg" },
+      ...Object.entries(t.bgModes).map(([mode, label]) =>
+        h(
+          "button",
+          {
+            class: "stage-seg-btn" + (state.bgMode === mode ? " on" : ""),
+            type: "button",
+            "aria-pressed": String(state.bgMode === mode),
+            onclick: () => {
+              state.bgMode = mode;
+              draw();
+            },
+          },
+          label,
+        ),
+      ),
+    );
+
+  const buildDialogueOverlay = () => {
+    if (!state.showDialogue) return undefined;
+    const box = h(
+      "div",
+      { class: "stage-dialogue-box" },
+      h("span", { class: "stage-dialogue-name" }, c.name),
+      h("div", { class: "stage-dialogue-text" }, t.dialogueSample(c.name)),
+      h("span", { class: "stage-dialogue-next" }, "▼"),
+    );
+    applyDialogueThemeToBox(box, state.theme);
+    return h("div", { class: "stage-dialogue", "aria-hidden": "true" }, box);
+  };
+
+  // Static sprite mode (single or multi-expression PNG/WebP)
+  if (hasSprites(c)) {
+    const sprites = spritesOf(c);
+    const activeKey = pose.expr && sprites[pose.expr] ? pose.expr : "default";
+    const activePath = sprites[activeKey] ?? Object.values(sprites)[0];
+    const img = h("img", { class: "stage-sprite-img", alt: c.name, decoding: "async" });
+    if (activePath) {
+      spriteUrlFor(activePath).then((url) => {
+        if (url && img.isConnected) img.src = url;
+      });
+    }
+    const anim = h("div", { class: "stage-sprite-anim" }, img);
+    const pos = h("div", { class: "stage-sprite-pos" }, anim);
+    const wrap = h("div", { class: "stage-sprite-wrap" + (pose.paused ? " paused" : "") }, pos);
+    activeStageSprite = { wrap, pos, anim, img };
+    applyStageSpriteFraming(c);
+
+    const toolbar = h(
+      "div",
+      { class: "stage-bar", role: "toolbar", "aria-label": t.bgLabel },
+      bgSegment(),
+      h("span", { class: "stage-divider", "aria-hidden": "true" }),
+      iconBtn(dialogueIcon(), t.dialoguePreview, state.showDialogue, () => {
+        state.showDialogue = !state.showDialogue;
+        draw();
+      }),
+      iconBtn(pose.paused ? playIcon() : pauseIcon(), pose.paused ? t.play : t.pause, pose.paused, () => {
+        pose.paused = !pose.paused;
+        draw();
+      }),
+      iconBtn(resetIcon(), t.resetPose, undefined, () => {
+        resetPose(c);
+        draw();
+      }),
+    );
+
+    const dock = stagePreviewDock(c, null, draw, false, sprites);
+    const viewport = h("div", { class: "stage-viewport" }, wrap, toolbar, buildDialogueOverlay());
+    return [viewport, dock].filter(Boolean);
+  }
+
+  if (!c.model) {
+    return [h("div", { class: "stage-viewport" }, h("div", { class: "stage-note" }, t.noModel), buildDialogueOverlay())];
+  }
+  if (!player) return [h("div", { class: "stage-viewport" }, h("div", { class: "stage-note" }, t.unsupported))];
   const status = loaded.error ? t.loadFailed(loaded.error) : loaded.info ? "" : t.loading;
-  return [stageCanvas, status ? h("div", { class: "stage-note" }, status) : undefined].filter(Boolean);
+  const info = loaded.model === c.model ? loaded.info : undefined;
+
+  const toolbar = info
+    ? h(
+        "div",
+        { class: "stage-bar", role: "toolbar", "aria-label": t.bgLabel },
+        bgSegment(),
+        h("span", { class: "stage-divider", "aria-hidden": "true" }),
+        iconBtn(dialogueIcon(), t.dialoguePreview, state.showDialogue, () => {
+          state.showDialogue = !state.showDialogue;
+          draw();
+        }),
+        iconBtn(pose.paused ? playIcon() : pauseIcon(), pose.paused ? t.play : t.pause, pose.paused, () => {
+          pose.paused = !pose.paused;
+          if (pose.paused) player.pause();
+          else player.play();
+          draw();
+        }),
+        (() => {
+          closeSnapshotMenu?.();
+          const wrap = h("div", { class: "stage-menu-wrap" });
+          let menuEl = null;
+          const trigger = h(
+            "button",
+            {
+              class: "stage-icon-btn",
+              type: "button",
+              title: t.snapshot,
+              "aria-label": t.snapshot,
+              "aria-haspopup": "menu",
+              "aria-expanded": "false",
+            },
+            cameraIcon(),
+          );
+          const close = () => {
+            if (!menuEl) return;
+            menuEl.remove();
+            menuEl = null;
+            trigger.classList.remove("on");
+            trigger.setAttribute("aria-expanded", "false");
+            document.removeEventListener("pointerdown", onDocDown, true);
+            document.removeEventListener("keydown", onDocKey);
+            if (closeSnapshotMenu === close) closeSnapshotMenu = null;
+          };
+          const onDocDown = (e) => {
+            if (!wrap.contains(e.target)) close();
+          };
+          const onDocKey = (e) => {
+            if (e.key === "Escape") close();
+          };
+          const pick = (head) => () => {
+            close();
+            exportSnapshot(c, { head });
+          };
+          trigger.addEventListener("click", () => {
+            if (menuEl) {
+              close();
+              return;
+            }
+            closeSnapshotMenu?.();
+            menuEl = h(
+              "div",
+              { class: "stage-menu", role: "menu" },
+              h("button", { class: "stage-menu-item", type: "button", role: "menuitem", onclick: pick(false) }, cameraIcon(), h("span", {}, t.snapshotCurrent)),
+              h("button", { class: "stage-menu-item", type: "button", role: "menuitem", onclick: pick(true) }, headIcon(), h("span", {}, t.snapshotHead)),
+            );
+            wrap.append(menuEl);
+            trigger.classList.add("on");
+            trigger.setAttribute("aria-expanded", "true");
+            closeSnapshotMenu = close;
+            document.addEventListener("pointerdown", onDocDown, true);
+            document.addEventListener("keydown", onDocKey);
+          });
+          wrap.append(trigger);
+          return wrap;
+        })(),
+        iconBtn(resetIcon(), t.resetPose, undefined, () => {
+          resetPose(c);
+          draw();
+        }),
+      )
+    : undefined;
+
+  const partsHint =
+    info && loaded.extra?.parts?.length
+      ? h(
+          "div",
+          { class: "stage-parts-hint" },
+          `${t.parts}: ${loaded.extra.parts.map((k) => t.partNames[k] ?? k).join(listJoin)} · ${t.partsHint}`,
+        )
+      : undefined;
+
+  const dock = info ? stagePreviewDock(c, info, draw) : undefined;
+  const viewport = h(
+    "div",
+    { class: "stage-viewport" },
+    stageCanvas,
+    toolbar,
+    partsHint,
+    info ? buildDialogueOverlay() : undefined,
+    status ? h("div", { class: "stage-note" }, status) : undefined,
+  );
+  return [viewport, dock].filter(Boolean);
 }
 
-function inspectorParts(c) {
+/** Bottom floating preview dock inside the character stage: Expressions, Moves, Gaze/Doze, Mouth. */
+function stagePreviewDock(c, info, draw, entering = false, staticSprites = null) {
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const isStatic = Boolean(staticSprites);
+  const allowedTabs = isStatic ? ["expr", "act"] : Object.keys(t.dockTabs);
+  const activeTab = allowedTabs.includes(state.previewTab) ? state.previewTab : allowedTabs[0];
+
+  if (!state.dockOpen) {
+    let closing = false;
+    const pill = h(
+      "button",
+      {
+        class: "stage-dock-pill" + (entering ? " is-entering" : ""),
+        type: "button",
+        onclick: () => {
+          if (closing) return;
+          closing = true;
+          pill.classList.remove("is-entering");
+          pill.classList.add("is-closing");
+          const finish = () => {
+            state.dockOpen = true;
+            if (pill.isConnected) pill.replaceWith(stagePreviewDock(c, info, draw, true, staticSprites));
+          };
+          if (reducedMotion) finish();
+          else setTimeout(finish, 120);
+        },
+      },
+      chevronUpIcon(),
+      h("span", {}, t.expandDock),
+    );
+    return pill;
+  }
+
+  const syncSpriteExpr = (id) => {
+    pose.expr = id;
+    if (isStatic) {
+      const targetPath = (id && staticSprites[id]) || staticSprites.default || Object.values(staticSprites)[0];
+      if (targetPath && activeStageSprite?.img) {
+        spriteUrlFor(targetPath).then((url) => {
+          if (url && activeStageSprite?.img?.isConnected) activeStageSprite.img.src = url;
+        });
+      }
+      const activeKey = id && staticSprites[id] ? id : "default";
+      for (const row of app.querySelectorAll(".sprite-row[data-key]")) {
+        row.classList.toggle("active", row.dataset.key === activeKey);
+      }
+    } else {
+      player.setExpression(id);
+    }
+  };
+
+  const buildBody = () => {
+    const tab = allowedTabs.includes(state.previewTab) ? state.previewTab : allowedTabs[0];
+    if (tab === "expr") {
+      const exprOptions = isStatic
+        ? [
+            [null, t.neutral],
+            ...Object.keys(staticSprites)
+              .filter((k) => k !== "default" && k !== "neutral")
+              .map((k) => [k, standard[k] ?? k]),
+          ]
+        : [[null, t.neutral], ...info.expressions.map((e) => [e.id, standard[e.id] ?? e.label ?? e.id, e.id.startsWith("x_") ? t.custom : undefined])];
+      return choices(exprOptions, pose.expr, syncSpriteExpr, "chips");
+    }
+    if (tab === "act") {
+      const strengthKeys = Object.keys(t.strengths);
+      const strengthVal = h("span", { class: "dock-cycle-val" }, t.strengths[pose.strength] ?? t.strengths.strong);
+      const strengthBtn = h(
+        "button",
+        {
+          class: "btn dock-cycle-btn",
+          type: "button",
+          title: `${t.strength}: ${Object.values(t.strengths).join(" / ")}`,
+          onclick: () => {
+            const idx = strengthKeys.indexOf(pose.strength);
+            pose.strength = strengthKeys[(idx + 1) % strengthKeys.length];
+            strengthVal.textContent = t.strengths[pose.strength];
+          },
+        },
+        h("span", { class: "dock-cycle-label" }, t.strength),
+        strengthVal,
+      );
+      return h(
+        "div",
+        { class: "dock-line" },
+        h(
+          "div",
+          { class: "buttons" },
+          ...Object.entries(actionNames).map(([id, label]) =>
+            h(
+              "button",
+              {
+                class: "btn action-btn",
+                type: "button",
+                onclick: () => {
+                  pose.lastAct = id;
+                  if (pose.paused) {
+                    pose.paused = false;
+                    if (!isStatic) player.play();
+                    draw();
+                  }
+                  if (isStatic) playStageSpriteAct(activeStageSprite?.anim, id, STRENGTHS[pose.strength] ?? 1);
+                  else player.act(id, STRENGTHS[pose.strength] ?? 1);
+                },
+              },
+              h("span", { class: "btn-icon" }, actionIconFor(id)),
+              h("span", {}, label),
+            ),
+          ),
+          !isStatic
+            ? h(
+                "button",
+                {
+                  class: "btn action-btn",
+                  type: "button",
+                  onclick: () => {
+                    if (pose.paused) {
+                      pose.paused = false;
+                      player.play();
+                      draw();
+                    }
+                    player.blink();
+                  },
+                },
+                h("span", { class: "btn-icon" }, eyeIcon()),
+                h("span", {}, t.blink),
+              )
+            : undefined,
+        ),
+        h("span", { class: "dock-sep", "aria-hidden": "true" }),
+        strengthBtn,
+      );
+    }
+    if (tab === "gaze") {
+      const look = choices(
+        Object.entries(t.lookAt),
+        pose.look,
+        (id) => {
+          pose.look = id;
+          applyLook(id);
+        },
+        "segmented",
+      );
+      const dozeBtn = h(
+        "button",
+        {
+          class: "btn dock-toggle" + (pose.doze ? " on" : ""),
+          type: "button",
+          "aria-pressed": String(pose.doze),
+          onclick: () => {
+            pose.doze = !pose.doze;
+            player.setAway(pose.doze);
+            dozeBtn.classList.toggle("on", pose.doze);
+            dozeBtn.setAttribute("aria-pressed", String(pose.doze));
+          },
+        },
+        h("span", { class: "btn-icon" }, moonIcon()),
+        h("span", {}, t.doze),
+      );
+      return h("div", { class: "dock-line" }, look, h("span", { class: "dock-sep", "aria-hidden": "true" }), dozeBtn);
+    }
+    const line = h("div", { class: "dock-line" });
+    const clearPlaying = () => {
+      for (const el of line.querySelectorAll(".voice-btn.playing")) el.classList.remove("playing");
+    };
+    const ensurePlaying = () => {
+      if (pose.paused) {
+        pose.paused = false;
+        player.play();
+        draw();
+      }
+    };
+    const ttsMuted = c.tts === false;
+    const ttsBtn = h(
+      "button",
+      {
+        class: "btn voice-btn",
+        type: "button",
+        disabled: ttsMuted || !speechApi,
+        title: ttsMuted ? t.ttsMuted : t.testVoice,
+        onclick: () => {
+          ensurePlaying();
+          clearPlaying();
+          auditionTts(c, ttsBtn);
+        },
+      },
+      h("span", { class: "btn-icon" }, speakerIcon()),
+      h("span", {}, ttsMuted ? t.ttsMuted : t.testVoice),
+    );
+    line.append(ttsBtn, h("span", { class: "dock-sep", "aria-hidden": "true" }));
+
+    const playUrl = (urlPromise, btn) => async () => {
+      ensurePlaying();
+      stopAllSpeech();
+      clearPlaying();
+      const url = await urlPromise;
+      if (!url) return;
+      speech.unlock();
+      btn.classList.add("playing");
+      speech.say(url, {
+        onEnd: () => btn.classList.remove("playing"),
+        onFail: () => btn.classList.remove("playing"),
+      });
+    };
+
+    const modelStem = c.model ? c.model.split("/").pop().replace(/\.livliv$/i, "").toLowerCase() : "";
+    const charName = (c.name || "").toLowerCase();
+    const projectVoices = [...state.voices].sort((a, b) => {
+      const aName = a.split("/").pop().toLowerCase();
+      const bName = b.split("/").pop().toLowerCase();
+      const aMatch = (modelStem && aName.includes(modelStem)) || (charName && aName.includes(charName)) ? 0 : 1;
+      const bMatch = (modelStem && bName.includes(modelStem)) || (charName && bName.includes(charName)) ? 0 : 1;
+      return aMatch - bMatch || aName.localeCompare(bName);
+    });
+    for (const path of projectVoices) {
+      const label = path.split("/").pop().replace(/\.[^.]+$/, "");
+      const btn = h(
+        "button",
+        { class: "btn voice-btn", type: "button", title: path },
+        h("span", { class: "btn-icon" }, speakerIcon()),
+        h("span", {}, label),
+      );
+      btn.addEventListener("click", playUrl(voiceUrlFor(path), btn));
+      line.append(btn);
+    }
+    if (projectVoices.length) line.append(h("span", { class: "dock-sep", "aria-hidden": "true" }));
+    for (const [voice, label] of Object.entries(t.voices)) {
+      const btn = h("button", { class: "btn voice-btn", type: "button" }, h("span", { class: "btn-icon" }, speakerIcon()), h("span", {}, label));
+      btn.addEventListener("click", playUrl(Promise.resolve(new URL(`./voices/sample-${voice}.mp3`, import.meta.url).href), btn));
+      line.append(btn);
+    }
+    return line;
+  };
+
+  const dockBody = h("div", { class: "dock-body" }, h("div", { class: "dock-pane" }, buildBody()));
+  const tabEntries = allowedTabs.map((k) => [k, t.dockTabs[k]]);
+  const tabButtons = tabEntries.map(([key, label]) =>
+    h(
+      "button",
+      {
+        class: "dock-tab" + (activeTab === key ? " on" : ""),
+        type: "button",
+        role: "tab",
+        "aria-selected": String(activeTab === key),
+        onclick: () => {
+          if (state.previewTab === key) return;
+          state.previewTab = key;
+          tabButtons.forEach((btn, i) => {
+            const on = tabEntries[i][0] === key;
+            btn.classList.toggle("on", on);
+            btn.setAttribute("aria-selected", String(on));
+          });
+          dockBody.replaceChildren(h("div", { class: "dock-pane is-entering" }, buildBody()));
+        },
+      },
+      label,
+    ),
+  );
+  const tabs = h("div", { class: "dock-tabs", role: "tablist" }, ...tabButtons);
+
+  let closing = false;
+  const dock = h(
+    "div",
+    { class: "stage-dock" + (entering ? " is-entering" : "") },
+    h(
+      "div",
+      { class: "dock-head" },
+      h("span", { class: "dock-spacer", "aria-hidden": "true" }),
+      tabs,
+      h(
+        "button",
+        {
+          class: "stage-icon-btn",
+          type: "button",
+          title: t.collapseDock,
+          "aria-label": t.collapseDock,
+          onclick: () => {
+            if (closing) return;
+            closing = true;
+            dock.classList.remove("is-entering");
+            dock.classList.add("is-closing");
+            const finish = () => {
+              state.dockOpen = false;
+              if (dock.isConnected) dock.replaceWith(stagePreviewDock(c, info, draw, true, staticSprites));
+            };
+            if (reducedMotion) finish();
+            else setTimeout(finish, 170);
+          },
+        },
+        chevronDownIcon(),
+      ),
+    ),
+    dockBody,
+  );
+  return dock;
+}
+
+// ---------------------------------------------------------------------------
+// Right Inspector: Pure Persistent Editing
+
+function inspectorParts(c, stage, draw) {
   const info = loaded.model === c.model ? loaded.info : undefined;
   const saved = h("span", { class: "saved-note", "aria-live": "polite" });
-  return [saved, storyFields(c, saved), info ? tryRows(info) : undefined, h("div", {}, h("omg-button", { variant: "danger", onclick: () => removeCharacter(c) }, t.remove))].filter(Boolean);
+  const { profileBody, voiceCard, framingCard, tuningCard } = buildEditorCards(c, info, saved, stage);
+
+  return [
+    h(
+      "section",
+      { class: "section" },
+      h("div", { class: "section-head" }, h("h2", { class: "section-title" }, t.sectionProfile), saved),
+      profileBody,
+    ),
+    modelCard(c, draw),
+    voiceCard,
+    framingCard,
+    tuningCard,
+    dialogueThemeCard(stage, draw, saved),
+    h(
+      "div",
+      { class: "inspector-foot" },
+      h(
+        "button",
+        { class: "danger-ghost", type: "button", onclick: () => removeCharacter(c) },
+        trashIcon(),
+        h("span", {}, t.remove),
+      ),
+    ),
+  ].filter(Boolean);
+}
+
+/** Global project dialogue box theme editor (reads/writes theme.css, live-synced to stage preview). */
+function dialogueThemeCard(stage, draw, savedNote) {
+  let saveTimer;
+  let noteTimer;
+  const draft = { ...state.theme };
+
+  const notifySaved = () => {
+    savedNote.textContent = t.saved;
+    savedNote.classList.add("show");
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => {
+      savedNote.classList.remove("show");
+      savedNote.textContent = "";
+    }, 1600);
+  };
+
+  const commit = (now = false) => {
+    state.theme = { ...draft };
+    syncStageDialogueTheme(stage);
+    clearTimeout(saveTimer);
+    const run = async () => {
+      await writeThemeCss(draft);
+      notifySaved();
+    };
+    if (now) run();
+    else saveTimer = setTimeout(run, 350);
+  };
+
+  const ensurePreview = () => {
+    if (!state.showDialogue) {
+      state.showDialogue = true;
+      draw();
+    }
+  };
+
+  const colorPick = (label, key) => {
+    const input = h("input", {
+      class: "theme-color-input",
+      type: "color",
+      value: draft[key] || "#ffffff",
+      "aria-label": label,
+    });
+    const chip = h("span", { class: "theme-color-dot", style: `background:${draft[key] || "#ffffff"}` });
+    input.addEventListener("input", () => {
+      draft[key] = input.value;
+      chip.style.background = input.value;
+      commit(false);
+    });
+    input.addEventListener("change", () => commit(true));
+    return {
+      el: h("label", { class: "theme-color-btn", title: label }, chip, h("span", {}, label), input),
+      setValue(v) {
+        input.value = v;
+        chip.style.background = v;
+      },
+    };
+  };
+
+  const bgPick = colorPick(t.dialogueBgColor, "bgColor");
+  const borderPick = colorPick(t.dialogueBorderColor, "borderColor");
+  const textPick = colorPick(t.dialogueTextColor, "textColor");
+
+  const opacityCtrl = sliderRow({
+    label: t.dialogueOpacity,
+    min: 0.2,
+    max: 1,
+    step: 0.02,
+    value: draft.bgOpacity,
+    format: (v) => `${Math.round(v * 100)}%`,
+    onInput: (v) => {
+      draft.bgOpacity = v;
+      commit(false);
+    },
+    onChange: () => commit(true),
+  });
+  const blurCtrl = sliderRow({
+    label: t.dialogueBlur,
+    min: 0,
+    max: 28,
+    step: 1,
+    value: draft.blur,
+    format: (v) => `${Math.round(v)}px`,
+    onInput: (v) => {
+      draft.blur = v;
+      commit(false);
+    },
+    onChange: () => commit(true),
+  });
+  const radiusCtrl = sliderRow({
+    label: t.dialogueRadius,
+    min: 0,
+    max: 40,
+    step: 1,
+    value: draft.radius,
+    format: (v) => `${Math.round(v)}px`,
+    onInput: (v) => {
+      draft.radius = v;
+      commit(false);
+    },
+    onChange: () => commit(true),
+  });
+  const textSizeCtrl = sliderRow({
+    label: t.dialogueTextSize,
+    min: 28,
+    max: 52,
+    step: 1,
+    value: draft.textSize,
+    format: (v) => `${Math.round(v)}px`,
+    onInput: (v) => {
+      draft.textSize = v;
+      commit(false);
+    },
+    onChange: () => commit(true),
+  });
+  const heightCtrl = sliderRow({
+    label: t.dialogueHeight,
+    min: 200,
+    max: 380,
+    step: 5,
+    value: draft.height,
+    format: (v) => `${Math.round(v)}px`,
+    onInput: (v) => {
+      draft.height = v;
+      commit(false);
+    },
+    onChange: () => commit(true),
+  });
+
+  const syncAllControls = () => {
+    bgPick.setValue(draft.bgColor);
+    borderPick.setValue(draft.borderColor);
+    textPick.setValue(draft.textColor);
+    opacityCtrl.setValue(draft.bgOpacity);
+    blurCtrl.setValue(draft.blur);
+    radiusCtrl.setValue(draft.radius);
+    textSizeCtrl.setValue(draft.textSize);
+    heightCtrl.setValue(draft.height);
+  };
+
+  const applyPreset = (id) => {
+    const p = DIALOGUE_PRESETS[id];
+    if (!p) return;
+    Object.assign(draft, p);
+    syncAllControls();
+    ensurePreview();
+    commit(true);
+  };
+
+  const presetRow = h(
+    "div",
+    { class: "chips" },
+    ...Object.entries(t.dialoguePresets).map(([id, label]) =>
+      h(
+        "button",
+        {
+          class: "chip",
+          type: "button",
+          onclick: () => applyPreset(id),
+        },
+        label,
+      ),
+    ),
+  );
+
+  const resetBtn = h(
+    "button",
+    {
+      class: "sub-reset-btn",
+      type: "button",
+      onclick: () => applyPreset("soft"),
+    },
+    t.resetDefaults,
+  );
+
+  const body = h(
+    "div",
+    { class: "sub-panel-body" },
+    h("div", { class: "quiet" }, t.dialogueThemeHint),
+    presetRow,
+    h("div", { class: "theme-colors" }, bgPick.el, borderPick.el, textPick.el),
+    opacityCtrl.el,
+    blurCtrl.el,
+    radiusCtrl.el,
+    textSizeCtrl.el,
+    heightCtrl.el,
+    h("div", { class: "sub-panel-foot" }, resetBtn),
+  );
+
+  const card = h(
+    "details",
+    { class: "section-details", open: state.openPanels.dialogueTheme },
+    h(
+      "summary",
+      { class: "section-details-head" },
+      h(
+        "span",
+        { class: "section-details-title-wrap" },
+        h("span", { class: "section-title" }, t.dialogueThemeSection),
+        h("span", { class: "section-scope-badge" }, t.dialogueThemeBadge),
+      ),
+    ),
+    body,
+  );
+  card.addEventListener("toggle", () => {
+    state.openPanels.dialogueTheme = card.open;
+    if (card.open && !state.showDialogue) {
+      state.showDialogue = true;
+      draw();
+    }
+  });
+  return card;
+}
+
+/** Persistent visual card: LivLiv model, static multi-expression sprites, or text-only. */
+function modelCard(c, draw) {
+  const sprites = spritesOf(c);
+  const spriteEntries = Object.entries(sprites).sort(([a], [b]) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b)));
+  const isStatic = hasSprites(c);
+  const modelName = c.model ? c.model.split("/").pop() : "";
+  const badge = modelName
+    ? h("span", { class: "model-badge", title: c.model }, modelName)
+    : isStatic
+      ? h("span", { class: "model-badge" }, t.spriteCount(spriteEntries.length))
+      : undefined;
+
+  const updateSprites = async (nextMap, removedPaths = []) => {
+    const live = state.file?.characters.find((x) => x.name === c.name);
+    if (!live) return;
+    delete live.sprite;
+    delete c.sprite;
+    if (Object.keys(nextMap).length) {
+      live.sprites = nextMap;
+      c.sprites = nextMap;
+    } else {
+      delete live.sprites;
+      delete c.sprites;
+    }
+    await writeCast();
+    if (removedPaths.length) await deleteUnreferencedAssets(removedPaths);
+    await read();
+    render();
+  };
+
+  let spriteListEl;
+  if (isStatic) {
+    const activeKey = pose.expr && sprites[pose.expr] ? pose.expr : "default";
+    spriteListEl = h(
+      "div",
+      { class: "sprite-list" },
+      ...spriteEntries.map(([key, path]) => {
+        const thumbImg = h("img", { alt: key });
+        spriteUrlFor(path).then((url) => {
+          if (url && thumbImg.isConnected) thumbImg.src = url;
+        });
+        const isDefault = key === "default";
+        const previewThis = () => {
+          pose.expr = isDefault ? null : key;
+          draw();
+        };
+        let keyEl;
+        if (isDefault) {
+          keyEl = h("span", { class: "sprite-default-badge" }, t.spriteDefault);
+        } else {
+          const keyInput = h("input", {
+            class: "sprite-key-input",
+            type: "text",
+            value: key,
+            placeholder: t.spriteExprPlaceholder,
+            "aria-label": t.spriteExprPlaceholder,
+          });
+          const commitKey = async () => {
+            const nextKey = sanitizeExprKey(keyInput.value);
+            if (!nextKey || nextKey === key) {
+              keyInput.value = key;
+              return;
+            }
+            if (nextKey === "default" || sprites[nextKey]) {
+              keyInput.value = key;
+              host.request("ui.toast", { message: t.spriteKeyTaken, tone: "warning" }).catch(() => {});
+              return;
+            }
+            const nextMap = {};
+            for (const [k, v] of Object.entries(sprites)) nextMap[k === key ? nextKey : k] = v;
+            if (pose.expr === key) pose.expr = nextKey;
+            await updateSprites(nextMap);
+          };
+          keyInput.addEventListener("change", commitKey);
+          keyInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") keyInput.blur();
+          });
+          keyEl = keyInput;
+        }
+
+        const setDefaultBtn = !isDefault
+          ? h(
+              "button",
+              {
+                class: "sprite-icon-btn",
+                type: "button",
+                title: t.spriteSetDefault,
+                "aria-label": t.spriteSetDefault,
+                onclick: async () => {
+                  const nextMap = { ...sprites };
+                  const oldDefault = nextMap.default;
+                  nextMap.default = path;
+                  delete nextMap[key];
+                  if (oldDefault) {
+                    const fallbackKey = inferSpriteKey(oldDefault.split("/").pop(), new Set(Object.keys(nextMap)));
+                    nextMap[fallbackKey] = oldDefault;
+                  }
+                  pose.expr = null;
+                  await updateSprites(nextMap);
+                },
+              },
+              starIcon(),
+            )
+          : undefined;
+
+        const removeBtn = h(
+          "button",
+          {
+            class: "sprite-icon-btn danger",
+            type: "button",
+            title: t.spriteRemove,
+            "aria-label": t.spriteRemove,
+            onclick: async () => {
+              const nextMap = { ...sprites };
+              delete nextMap[key];
+              if (isDefault && Object.keys(nextMap).length) {
+                const [firstKey, firstPath] = Object.entries(nextMap)[0];
+                delete nextMap[firstKey];
+                nextMap.default = firstPath;
+              }
+              if (pose.expr === key) pose.expr = null;
+              await updateSprites(nextMap, [path]);
+            },
+          },
+          closeSmallIcon(),
+        );
+
+        return h(
+          "div",
+          { class: "sprite-row" + (activeKey === key ? " active" : ""), "data-key": key },
+          h("button", { class: "sprite-thumb", type: "button", title: path, onclick: previewThis }, thumbImg),
+          h("div", { class: "sprite-key-wrap" }, keyEl),
+          h("div", { class: "sprite-row-actions" }, setDefaultBtn, removeBtn),
+        );
+      }),
+    );
+  }
+
+  return h(
+    "section",
+    { class: "section" },
+    h("div", { class: "section-head" }, h("h2", { class: "section-title" }, t.sectionModel), badge),
+    !c.model && !isStatic ? h("div", { class: "quiet" }, t.noModelBindHint) : undefined,
+    spriteListEl,
+    h(
+      "div",
+      { class: "model-actions" },
+      isStatic
+        ? h(
+            "button",
+            { class: "btn", type: "button", onclick: () => pickSpriteImages(c) },
+            h("span", { class: "btn-icon" }, imageIcon()),
+            h("span", {}, t.addSprites),
+          )
+        : h(
+            "button",
+            { class: "btn", type: "button", onclick: () => openGallery({ mode: "replace", target: c }) },
+            h("span", { class: "btn-icon" }, swapIcon()),
+            h("span", {}, c.model ? t.replaceModel : t.bindModel),
+          ),
+      isStatic
+        ? h(
+            "button",
+            { class: "btn", type: "button", onclick: () => openGallery({ mode: "replace", target: c }) },
+            h("span", { class: "btn-icon" }, swapIcon()),
+            h("span", {}, t.switchToLivliv),
+          )
+        : h(
+            "button",
+            { class: "btn", type: "button", onclick: () => pickSpriteImages(c) },
+            h("span", { class: "btn-icon" }, imageIcon()),
+            h("span", {}, t.importSprites),
+          ),
+      !isStatic
+        ? h(
+            "button",
+            { class: "btn", type: "button", onclick: () => pickLocalLivliv({ mode: "replace", target: c }) },
+            h("span", { class: "btn-icon" }, uploadIcon()),
+            h("span", {}, t.importLivliv),
+          )
+        : undefined,
+      c.model || isStatic
+        ? h(
+            "button",
+            { class: "sub-reset-btn", type: "button", onclick: () => detachModel(c) },
+            t.detachModel,
+          )
+        : undefined,
+    ),
+    isStatic && spriteEntries.length <= 2 ? h("div", { class: "quiet" }, t.spriteHint) : undefined,
+  );
 }
 
 /** Buttons of which one is chosen at a time: [[value, label, note]]. */
-function choices(options, current, pick) {
-  const box = h("div", { class: "chips" });
+function choices(options, current, pick, variant = "chips") {
+  const box = h("div", { class: variant });
+  const itemClass = variant === "segmented" ? "seg-btn" : "chip";
   for (const [value, label, note] of options) {
     box.append(
       h(
         "button",
         {
-          class: "chip" + (value === current ? " on" : ""),
+          class: itemClass + (value === current ? " on" : ""),
           type: "button",
           "aria-pressed": String(value === current),
           onclick: (event) => {
@@ -362,93 +2292,141 @@ function choices(options, current, pick) {
   return box;
 }
 
-const row = (label, ...controls) => h("div", { class: "row" }, h("span", { class: "row-label" }, label), h("div", { class: "row-body" }, ...controls));
-
-/** What the loaded character can do, each one to try on the stage. */
-function tryRows(info) {
-  const extra = loaded.extra ?? {};
-  const rows = [];
-
-  // Expressions: the model's, its own ones marked.
-  const chips = choices(
-    [[null, t.neutral], ...info.expressions.map((e) => [e.id, standard[e.id] ?? e.label ?? e.id, e.id.startsWith("x_") ? t.custom : undefined])],
-    pose.expr,
-    (id) => {
-      pose.expr = id;
-      player.setExpression(id);
+/** Build a compact range slider row with live formatted readout. */
+function sliderRow({ label, min, max, step, value, format, onInput, onChange }) {
+  const readout = h("span", { class: "slider-val" }, format(value));
+  const input = h("input", {
+    class: "slider-input",
+    type: "range",
+    min: String(min),
+    max: String(max),
+    step: String(step),
+    value: String(value),
+  });
+  input.addEventListener("input", () => {
+    const v = Number(input.value);
+    readout.textContent = format(v);
+    onInput(v);
+  });
+  if (onChange) input.addEventListener("change", () => onChange(Number(input.value)));
+  return {
+    el: h(
+      "label",
+      { class: "slider-row" },
+      h("span", { class: "slider-label" }, label),
+      input,
+      readout,
+    ),
+    setValue(v) {
+      input.value = String(v);
+      readout.textContent = format(v);
     },
-  );
-  rows.push(row(t.expressions, chips));
-
-  // Moves are one-off: plain buttons.
-  rows.push(row(t.actions, h("div", { class: "buttons" }, ...Object.entries(actionNames).map(([id, label]) => h("button", { class: "btn", type: "button", onclick: () => player.act(id) }, label)))));
-
-  // Where they look, as @look id player|away|left|right|free.
-  const look = choices(Object.entries(t.lookAt), pose.look, (id) => {
-    pose.look = id;
-    const at = LOOKS[id];
-    if (at) player.lookAt(...at);
-    else player.lookAt(null);
-  });
-  rows.push(row(t.look, look));
-
-  const doze = h("omg-switch", { "aria-label": t.doze, checked: pose.doze });
-  doze.addEventListener("change", () => {
-    pose.doze = doze.checked;
-    player.setAway(pose.doze);
-  });
-  rows.push(row(t.doze, doze));
-
-  // The mouth, following a recorded line (the plugin's own files, so the page may fetch them).
-  const say = (voice) => () => {
-    speech.unlock();
-    speech.stop();
-    speech.say(new URL(`./voices/sample-${voice}.mp3`, import.meta.url).href);
   };
-  rows.push(row(t.mouth, h("div", { class: "buttons" }, ...Object.entries(t.voices).map(([voice, label]) => h("button", { class: "btn", type: "button", onclick: say(voice) }, label)))));
-
-  if (info.fullBody) {
-    const fit = choices(Object.entries(t.fit), pose.fit, (id) => {
-      pose.fit = id;
-      player.view.fit = id;
-    });
-    rows.push(row(t.framing, fit));
-  }
-
-  if (extra.parts?.length) {
-    rows.push(row(t.parts, h("span", { class: "text" }, extra.parts.map((k) => t.partNames[k] ?? k).join(listJoin)), h("span", { class: "quiet" }, t.partsHint)));
-  }
-  return h("div", { class: "rows" }, ...rows);
 }
 
-/** Who the character is in this story. The persona and colour save as they
- *  change; the name when it's done (Enter or leaving the field), since the
- *  script uses it and changes with it. */
-function storyFields(c, savedNote) {
+/** Build all persistent editing cards sharing one debounced save handler. */
+function buildEditorCards(c, info, savedNote, stage) {
   let timer;
   let noteTimer;
-  const draft = { persona: c.persona ?? "", color: c.color ?? COLORS[0] };
+  const draft = {
+    persona: c.persona ?? "",
+    color: c.color ?? COLORS[0],
+    scale: Number.isFinite(Number(c.scale)) ? Number(c.scale) : DEFAULT_SCALE,
+    y: Number.isFinite(Number(c.y)) ? Number(c.y) : DEFAULT_Y,
+    fit: c.fit ?? DEFAULT_FIT,
+    tuning: { ...DEFAULT_TUNING, ...(c.tuning ?? {}) },
+    tts: c.tts !== false,
+    ttsVoice: c.ttsVoice ?? "",
+    ttsPitch: Number.isFinite(Number(c.ttsPitch)) ? Number(c.ttsPitch) : 1,
+    ttsRate: Number.isFinite(Number(c.ttsRate)) ? Number(c.ttsRate) : 1,
+  };
   const saved = () => {
     savedNote.textContent = t.saved;
+    savedNote.classList.add("show");
     clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => (savedNote.textContent = ""), 1600);
+    noteTimer = setTimeout(() => {
+      savedNote.classList.remove("show");
+      savedNote.textContent = "";
+    }, 1600);
   };
-  // characters.json may have been read again since this was drawn.
   const liveOf = () => state.file?.characters.find((x) => x.name === c.name);
+  const namePreview = h("span", { class: "name-preview", style: `--who:${draft.color}` }, c.name);
+
+  const syncColorVisuals = (hex) => {
+    namePreview.style.setProperty("--who", hex);
+    stage.style.setProperty("--who", hex);
+    const selectedItem = app.querySelector(".cast-item.selected");
+    selectedItem?.style.setProperty("--who", hex);
+    selectedItem?.querySelector(".portrait")?.style.setProperty("--who", hex);
+  };
+
+  const compactTuning = (obj) => {
+    const out = {};
+    for (const k of TUNING_KEYS) {
+      const v = Math.round((Number(obj[k]) || 0) * 10) / 10;
+      if (Math.abs(v - 1) > 0.001) out[k] = v;
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
+
   const save = (now = false) => {
     clearTimeout(timer);
     const run = async () => {
-      const next = { persona: draft.persona.trim(), color: draft.color };
       const live = liveOf();
-      if (!live || (next.persona === (live.persona ?? "") && next.color === live.color)) return;
-      Object.assign(live, next);
-      Object.assign(c, next);
+      if (!live) return;
+      const nextPersona = draft.persona.trim();
+      const nextColor = draft.color;
+      const nextScale = Math.abs(draft.scale - DEFAULT_SCALE) > 0.001 ? Math.round(draft.scale * 100) / 100 : undefined;
+      const nextY = Math.abs(draft.y - DEFAULT_Y) > 0.001 ? Math.round(draft.y * 100) / 100 : undefined;
+      const nextFit = draft.fit && draft.fit !== DEFAULT_FIT ? draft.fit : undefined;
+      const nextTuning = compactTuning(draft.tuning);
+      const nextTts = draft.tts ? undefined : false;
+      const nextTtsVoice = draft.ttsVoice ? draft.ttsVoice : undefined;
+      const nextTtsPitch = Math.abs(draft.ttsPitch - 1) > 0.001 ? Math.round(draft.ttsPitch * 100) / 100 : undefined;
+      const nextTtsRate = Math.abs(draft.ttsRate - 1) > 0.001 ? Math.round(draft.ttsRate * 100) / 100 : undefined;
+
+      const same =
+        nextPersona === (live.persona ?? "") &&
+        nextColor === live.color &&
+        nextScale === live.scale &&
+        nextY === live.y &&
+        nextFit === live.fit &&
+        nextTts === live.tts &&
+        nextTtsVoice === live.ttsVoice &&
+        nextTtsPitch === live.ttsPitch &&
+        nextTtsRate === live.ttsRate &&
+        JSON.stringify(nextTuning ?? null) === JSON.stringify(live.tuning ?? null);
+      if (same) return;
+
+      for (const target of [live, c]) {
+        target.persona = nextPersona;
+        target.color = nextColor;
+        if (nextScale !== undefined) target.scale = nextScale;
+        else delete target.scale;
+        if (nextY !== undefined) target.y = nextY;
+        else delete target.y;
+        if (nextFit !== undefined) target.fit = nextFit;
+        else delete target.fit;
+        if (nextTuning !== undefined) target.tuning = nextTuning;
+        else delete target.tuning;
+        if (nextTts !== undefined) target.tts = nextTts;
+        else delete target.tts;
+        if (nextTtsVoice !== undefined) target.ttsVoice = nextTtsVoice;
+        else delete target.ttsVoice;
+        if (nextTtsPitch !== undefined) target.ttsPitch = nextTtsPitch;
+        else delete target.ttsPitch;
+        if (nextTtsRate !== undefined) target.ttsRate = nextTtsRate;
+        else delete target.ttsRate;
+      }
+
       await writeCast();
       saved();
-      app.querySelector(".cast-item.selected .portrait")?.style.setProperty("--who", c.color);
+      syncColorVisuals(c.color);
+      const sub = app.querySelector(".cast-item.selected .cast-sub");
+      if (sub) sub.textContent = castSubtext(c);
     };
     if (now) run();
-    else timer = setTimeout(run, 700);
+    else timer = setTimeout(run, 500);
   };
 
   const nameInput = h("omg-input", { label: t.name, value: c.name, hint: t.nameHint });
@@ -457,10 +2435,20 @@ function storyFields(c, savedNote) {
     const why = nameProblem(name, others());
     return why ? t.nameProblems[why] : "";
   };
+  const syncDialogueName = (name) => {
+    const dlgName = stage.querySelector(".stage-dialogue-name");
+    const dlgText = stage.querySelector(".stage-dialogue-text");
+    if (dlgName) dlgName.textContent = name;
+    if (dlgText) dlgText.textContent = t.dialogueSample(name);
+  };
   nameInput.addEventListener("input", () => {
-    const why = problemOf(nameInput.value.trim());
+    const trimmed = nameInput.value.trim();
+    const why = problemOf(trimmed);
     if (why) nameInput.setAttribute("error", why);
     else nameInput.removeAttribute("error");
+    const shown = trimmed || c.name;
+    namePreview.textContent = shown;
+    syncDialogueName(shown);
   });
   nameInput.addEventListener("change", async () => {
     const name = nameInput.value.trim();
@@ -476,29 +2464,446 @@ function storyFields(c, savedNote) {
     c.name = name;
     state.selected = name;
     saved();
+    namePreview.textContent = name;
+    syncDialogueName(name);
     const item = app.querySelector(".cast-item.selected .cast-name");
     if (item) (item.textContent = name), item.setAttribute("title", name);
   });
-  const colorInput = h("input", { type: "color", class: "color", value: draft.color, "aria-label": t.color, title: t.color });
-  colorInput.addEventListener("change", () => ((draft.color = colorInput.value), save(true)));
+
+  // Preset swatches + custom native color input
+  const swatches = h("div", { class: "swatches" });
+  const colorInput = h("input", {
+    type: "color",
+    class: "color-custom-input",
+    value: draft.color,
+    "aria-label": t.customColor,
+    title: t.customColor,
+  });
+  const customWrap = h("label", { class: "swatch custom", title: t.customColor }, colorInput);
+
+  const updateSwatchSelection = (hex) => {
+    const lower = hex.toLowerCase();
+    let matched = false;
+    for (const btn of swatches.querySelectorAll(".swatch.preset")) {
+      const on = btn.dataset.color.toLowerCase() === lower;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", String(on));
+      if (on) matched = true;
+    }
+    customWrap.classList.toggle("on", !matched);
+    customWrap.style.setProperty("--swatch", hex);
+    colorInput.value = hex;
+  };
+
+  for (const hex of COLORS) {
+    swatches.append(
+      h("button", {
+        class: "swatch preset",
+        type: "button",
+        "data-color": hex,
+        style: `--swatch:${hex}`,
+        "aria-label": hex,
+        onclick: () => {
+          draft.color = hex;
+          updateSwatchSelection(hex);
+          syncColorVisuals(hex);
+          save(true);
+        },
+      }),
+    );
+  }
+  colorInput.addEventListener("input", () => {
+    draft.color = colorInput.value;
+    updateSwatchSelection(draft.color);
+    syncColorVisuals(draft.color);
+  });
+  colorInput.addEventListener("change", () => save(true));
+  swatches.append(customWrap);
+  updateSwatchSelection(draft.color);
+
+  const colorField = h(
+    "div",
+    { class: "field-block" },
+    h("div", { class: "field-head" }, h("span", { class: "field-label" }, t.color), namePreview),
+    swatches,
+  );
+
   const persona = h("omg-textarea", { label: t.persona, rows: "4", value: draft.persona, placeholder: t.personaHint });
   persona.addEventListener("input", () => ((draft.persona = persona.value), save()));
   persona.addEventListener("change", () => save(true));
 
-  return h(
-    "div",
-    { class: "story" },
-    h("div", { class: "name-row" }, nameInput, colorInput),
-    persona,
+  const profileBody = h("div", { class: "story" }, nameInput, colorField, persona);
+
+  let framingCard;
+  let tuningCard;
+
+  const isLiveReady = Boolean(info && player);
+  const isStatic = hasSprites(c);
+  if (isLiveReady || isStatic) {
+    // Card: Default Framing (open by default)
+    const scaleCtrl = sliderRow({
+      label: t.scale,
+      min: 0.6,
+      max: 1.4,
+      step: 0.02,
+      value: draft.scale,
+      format: (v) => `${v.toFixed(2)}×`,
+      onInput: (v) => {
+        draft.scale = v;
+        if (isLiveReady) player.view.zoom = v;
+        else applyStageSpriteFraming(c, { scale: v, y: draft.y });
+        save();
+      },
+      onChange: () => save(true),
+    });
+    const yCtrl = sliderRow({
+      label: t.offsetY,
+      min: -0.3,
+      max: 0.3,
+      step: 0.01,
+      value: draft.y,
+      format: (v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2)),
+      onInput: (v) => {
+        draft.y = v;
+        if (isLiveReady) player.view.y = v;
+        else applyStageSpriteFraming(c, { scale: draft.scale, y: v });
+        save();
+      },
+      onChange: () => save(true),
+    });
+
+    const framingBody = h("div", { class: "sub-panel-body" }, scaleCtrl.el, yCtrl.el);
+    let fitBox;
+    if (isLiveReady && info.fullBody) {
+      fitBox = choices(
+        Object.entries(t.fit),
+        draft.fit,
+        (id) => {
+          draft.fit = id;
+          pose.fit = id;
+          player.view.fit = id;
+          save(true);
+        },
+        "segmented",
+      );
+      framingBody.append(h("div", { class: "inline-subrow" }, h("span", { class: "slider-label" }, t.framing), fitBox));
+    }
+
+    const resetFramingBtn = h(
+      "button",
+      {
+        class: "sub-reset-btn",
+        type: "button",
+        onclick: () => {
+          draft.scale = DEFAULT_SCALE;
+          draft.y = DEFAULT_Y;
+          draft.fit = DEFAULT_FIT;
+          pose.fit = DEFAULT_FIT;
+          scaleCtrl.setValue(DEFAULT_SCALE);
+          yCtrl.setValue(DEFAULT_Y);
+          if (isLiveReady) {
+            player.view.zoom = DEFAULT_SCALE;
+            player.view.y = DEFAULT_Y;
+            player.view.fit = DEFAULT_FIT;
+          } else {
+            applyStageSpriteFraming(c, { scale: DEFAULT_SCALE, y: DEFAULT_Y });
+          }
+          if (fitBox) {
+            const keys = Object.keys(t.fit);
+            [...fitBox.children].forEach((btn, i) => {
+              const on = keys[i] === DEFAULT_FIT;
+              btn.classList.toggle("on", on);
+              btn.setAttribute("aria-pressed", String(on));
+            });
+          }
+          save(true);
+        },
+      },
+      t.resetDefaults,
+    );
+    framingBody.append(h("div", { class: "sub-panel-foot" }, resetFramingBtn));
+
+    framingCard = h(
+      "details",
+      { class: "section-details", open: state.openPanels.framing },
+      h("summary", { class: "section-details-head" }, h("span", { class: "section-title" }, t.defaultFraming)),
+      framingBody,
+    );
+    framingCard.addEventListener("toggle", () => {
+      state.openPanels.framing = framingCard.open;
+    });
+  }
+
+  if (isLiveReady) {
+    // Card: Motion Feel Tuning (collapsible)
+    const tuningCtrls = new Map();
+    const tuningBody = h("div", { class: "sub-panel-body" });
+    for (const key of TUNING_KEYS) {
+      const ctrl = sliderRow({
+        label: t.tuningNames[key] ?? key,
+        min: 0,
+        max: 2,
+        step: 0.1,
+        value: draft.tuning[key] ?? 1,
+        format: (v) => `${Math.round(v * 100)}%`,
+        onInput: (v) => {
+          draft.tuning[key] = v;
+          player.setTuning({ [key]: v });
+          save();
+        },
+        onChange: () => save(true),
+      });
+      tuningCtrls.set(key, ctrl);
+      tuningBody.append(ctrl.el);
+    }
+    const resetTuningBtn = h(
+      "button",
+      {
+        class: "sub-reset-btn",
+        type: "button",
+        onclick: () => {
+          draft.tuning = { ...DEFAULT_TUNING };
+          for (const [, ctrl] of tuningCtrls) ctrl.setValue(1);
+          player.setTuning(DEFAULT_TUNING);
+          save(true);
+        },
+      },
+      t.resetDefaults,
+    );
+    tuningBody.append(h("div", { class: "sub-panel-foot" }, resetTuningBtn));
+
+    tuningCard = h(
+      "details",
+      { class: "section-details", open: state.openPanels.tuning },
+      h("summary", { class: "section-details-head" }, h("span", { class: "section-title" }, t.motionTuning)),
+      tuningBody,
+    );
+    tuningCard.addEventListener("toggle", () => {
+      state.openPanels.tuning = tuningCard.open;
+    });
+  }
+
+  // Card: Character Voice & Speech (collapsible, available for both live & text-only characters)
+  const voiceSelect = h("select", { class: "select-input", "aria-label": t.ttsVoice });
+  const noVoicesNote = h("div", { class: "quiet" }, t.ttsNoVoices);
+  const testVoiceBtn = h(
+    "button",
+    {
+      class: "btn voice-btn",
+      type: "button",
+      onclick: () =>
+        auditionTts(c, testVoiceBtn, {
+          voiceName: draft.ttsVoice,
+          pitch: draft.ttsPitch,
+          rate: draft.ttsRate,
+          enabled: draft.tts,
+        }),
+    },
+    h("span", { class: "btn-icon" }, speakerIcon()),
+    h("span", {}, t.testVoice),
   );
+
+  const PRESET_VALUES = new Set(["", "female", "male"]);
+  const populateVoices = () => {
+    const current = draft.ttsVoice;
+    const list = listSystemVoices();
+    const hasDeviceVoices = Boolean(speechApi && list.length);
+    const presetGroup = h(
+      "optgroup",
+      { label: t.ttsGroupPreset },
+      h("option", { value: "" }, t.ttsAuto),
+      h("option", { value: "female" }, t.ttsPresetFemale),
+      h("option", { value: "male" }, t.ttsPresetMale),
+    );
+    const groups = [presetGroup];
+    const deviceOptions = [];
+    const seen = new Set();
+    if (current && !PRESET_VALUES.has(current.toLowerCase()) && !list.some((v) => v.name === current)) {
+      deviceOptions.push(h("option", { value: current }, t.ttsMissingVoice(current)));
+      seen.add(current);
+    }
+    for (const v of list) {
+      if (seen.has(v.name)) continue;
+      seen.add(v.name);
+      deviceOptions.push(h("option", { value: v.name }, formatVoiceLabel(v)));
+    }
+    if (deviceOptions.length) groups.push(h("optgroup", { label: t.ttsGroupDevice }, ...deviceOptions));
+    voiceSelect.replaceChildren(...groups);
+    voiceSelect.value = current;
+    noVoicesNote.style.display = hasDeviceVoices ? "none" : "";
+    testVoiceBtn.disabled = !draft.tts || !hasDeviceVoices;
+  };
+  populateVoices();
+  const onVoicesChanged = () => {
+    if (!voiceSelect.isConnected) {
+      voiceListeners.delete(onVoicesChanged);
+      return;
+    }
+    populateVoices();
+  };
+  voiceListeners.add(onVoicesChanged);
+  voiceSelect.addEventListener("change", () => {
+    draft.ttsVoice = voiceSelect.value;
+    save(true);
+  });
+
+  const pitchCtrl = sliderRow({
+    label: t.ttsPitch,
+    min: 0.75,
+    max: 1.3,
+    step: 0.01,
+    value: draft.ttsPitch,
+    format: (v) => v.toFixed(2),
+    onInput: (v) => {
+      draft.ttsPitch = v;
+      save();
+    },
+    onChange: () => save(true),
+  });
+  const rateCtrl = sliderRow({
+    label: t.ttsRate,
+    min: 0.7,
+    max: 1.45,
+    step: 0.02,
+    value: draft.ttsRate,
+    format: (v) => `${v.toFixed(2)}×`,
+    onInput: (v) => {
+      draft.ttsRate = v;
+      save();
+    },
+    onChange: () => save(true),
+  });
+
+  const voiceFields = h(
+    "div",
+    { class: "voice-fields" + (draft.tts ? "" : " muted") },
+    h("label", { class: "select-row" }, h("span", { class: "slider-label" }, t.ttsVoice), voiceSelect),
+    pitchCtrl.el,
+    rateCtrl.el,
+  );
+
+  const ttsSwitch = h("omg-switch", { "aria-label": t.ttsEnable, checked: draft.tts });
+  ttsSwitch.addEventListener("change", () => {
+    draft.tts = ttsSwitch.checked;
+    voiceFields.classList.toggle("muted", !draft.tts);
+    testVoiceBtn.disabled = !draft.tts || !speechApi || !listSystemVoices().length;
+    if (!draft.tts) stopAllSpeech();
+    save(true);
+  });
+
+  const resetVoiceBtn = h(
+    "button",
+    {
+      class: "sub-reset-btn",
+      type: "button",
+      onclick: () => {
+        draft.tts = true;
+        draft.ttsVoice = "";
+        draft.ttsPitch = 1;
+        draft.ttsRate = 1;
+        ttsSwitch.checked = true;
+        voiceFields.classList.remove("muted");
+        testVoiceBtn.disabled = !speechApi || !listSystemVoices().length;
+        voiceSelect.value = "";
+        pitchCtrl.setValue(1);
+        rateCtrl.setValue(1);
+        save(true);
+      },
+    },
+    t.resetDefaults,
+  );
+
+  const voiceBody = h(
+    "div",
+    { class: "sub-panel-body" },
+    h("div", { class: "switch-row" }, h("span", { class: "slider-label" }, t.ttsEnable), ttsSwitch),
+    voiceFields,
+    h(
+      "div",
+      { class: "voice-actions" },
+      testVoiceBtn,
+      h(
+        "button",
+        { class: "btn", type: "button", onclick: () => pickLocalVoice() },
+        h("span", { class: "btn-icon" }, uploadIcon()),
+        h("span", {}, t.importVoice),
+      ),
+      resetVoiceBtn,
+    ),
+    noVoicesNote,
+    state.voices.length ? h("div", { class: "quiet" }, t.projectVoicesHint(state.voices.length)) : undefined,
+  );
+
+  const voiceCard = h(
+    "details",
+    { class: "section-details", open: state.openPanels.voice },
+    h("summary", { class: "section-details-head" }, h("span", { class: "section-title" }, t.voiceSection)),
+    voiceBody,
+  );
+  voiceCard.addEventListener("toggle", () => {
+    state.openPanels.voice = voiceCard.open;
+    if (voiceCard.open) populateVoices();
+  });
+
+  return { profileBody, voiceCard, framingCard, tuningCard };
 }
 
-async function openGallery() {
+async function openGallery({ mode = "add", target } = {}) {
   if (!state.featured.length) {
     const res = await fetch(new URL("../assets/characters/index.json", import.meta.url));
     state.featured = (await res.json()).characters;
   }
-  const dialog = h("omg-dialog", { heading: t.gallery, description: t.galleryHint, open: true, "close-label": t.close });
+  const isAdd = mode === "add";
+  const dialog = h("omg-dialog", {
+    heading: isAdd ? t.add : t.gallery,
+    description: isAdd ? undefined : t.galleryHint,
+    open: true,
+    "close-label": t.close,
+  });
+  const closeDialog = () => {
+    dialog.removeAttribute("open");
+    dialog.remove();
+  };
+  if (isAdd) {
+    dialog.append(
+      h(
+        "div",
+        { class: "add-char-bar" },
+        h("span", { class: "add-char-bar-title" }, t.galleryPresetTitle),
+        h(
+          "div",
+          { class: "add-char-bar-actions" },
+          h(
+            "button",
+            {
+              class: "add-bar-btn",
+              type: "button",
+              title: t.importAssetDesc,
+              onclick: () => {
+                closeDialog();
+                pickLocalLivliv({ mode: "add", allowImages: true });
+              },
+            },
+            uploadIcon(),
+            h("span", {}, t.importAsset),
+          ),
+          h(
+            "button",
+            {
+              class: "add-bar-btn",
+              type: "button",
+              title: t.addTextCharDesc,
+              onclick: () => {
+                closeDialog();
+                addCharacter({ name: t.newTextCharName });
+              },
+            },
+            h("span", {}, `+ ${t.addTextChar}`),
+          ),
+        ),
+      ),
+    );
+  }
   const grid = h(
     "omg-grid",
     { min: "120", gap: "3" },
@@ -511,15 +2916,19 @@ async function openGallery() {
         ratio: "2/3",
         fit: "cover",
         onclick: async () => {
-          dialog.removeAttribute("open");
-          dialog.remove();
+          closeDialog();
           const blob = await (await fetch(new URL(`../assets/characters/${f.id}.livliv`, import.meta.url))).blob();
-          await addCharacter({ name: f.name, blob, file: f.id });
+          if (mode === "replace" && target) {
+            await replaceModel(target, { blob, file: f.id });
+          } else {
+            await addCharacter({ name: f.name, blob, file: f.id });
+          }
         },
       }),
     ),
   );
   dialog.append(grid);
+  if (isAdd) dialog.append(h("div", { class: "add-char-footnote" }, t.galleryHint));
   dialog.addEventListener("omg-close", () => dialog.remove());
   document.body.append(dialog);
 }
@@ -528,12 +2937,33 @@ async function openGallery() {
 
 host.on("files", async ({ paths } = {}) => {
   if (!paths && Date.now() - state.ownWriteAt < 3000) return;
-  if (paths && !paths.some((p) => p === CHARACTERS || p.startsWith("characters/"))) return;
+  if (
+    paths &&
+    !paths.some(
+      (p) =>
+        p === CHARACTERS ||
+        p === THEME_FILE ||
+        p.startsWith("characters/") ||
+        p.startsWith("assets/voice/"),
+    )
+  ) {
+    return;
+  }
   const before = JSON.stringify(state.file);
+  const beforeVoices = JSON.stringify(state.voices);
+  const beforeTheme = state.themeCss;
   await read();
   const models = paths?.filter((p) => p.startsWith("characters/")) ?? [];
-  for (const p of models) avatars.delete(p);
-  if (JSON.stringify(state.file) !== before || models.length) {
+  for (const p of models) (avatars.delete(p), spriteUrls.delete(p));
+  const voices = paths?.filter((p) => p.startsWith("assets/voice/")) ?? [];
+  for (const p of voices) voiceUrls.delete(p);
+  if (
+    JSON.stringify(state.file) !== before ||
+    JSON.stringify(state.voices) !== beforeVoices ||
+    state.themeCss !== beforeTheme ||
+    models.length ||
+    voices.length
+  ) {
     if (models.includes(loaded.model)) loaded = { model: undefined };
     render();
   }

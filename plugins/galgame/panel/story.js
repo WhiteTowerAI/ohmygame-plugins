@@ -33,10 +33,81 @@ const svg = (tag, attrs = {}) => {
   return el;
 };
 
-const state = { selected: undefined, model: undefined, error: "", view: undefined };
+const state = { selected: undefined, model: undefined, error: "", view: undefined, editingSource: false, ownWriteAt: 0 };
 
 // ---------------------------------------------------------------------------
-// Reading the project
+// Reading & light editing of .gal files
+
+async function updateGalLine(file, lineNo, transform) {
+  if (!file || !lineNo) return false;
+  const text = await host.files.text(file);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const idx = lineNo - 1;
+  if (idx < 0 || idx >= lines.length) return false;
+  const nextLine = transform(lines[idx]);
+  if (nextLine === undefined || nextLine === lines[idx]) return false;
+  lines[idx] = nextLine;
+  state.ownWriteAt = Date.now();
+  await host.files.write(file, lines.join(eol));
+  return true;
+}
+
+function replaceSayLineText(rawLine, step, newText) {
+  const clean = String(newText ?? "").replace(/\r?\n+/g, " ").trim();
+  if (!clean) return rawLine;
+  if (step.who) {
+    const m = rawLine.match(/^(\s*[^:\n：]+?[:：]\s*)(.*)$/);
+    if (m) return `${m[1]}${clean}`;
+  } else {
+    const colon = rawLine.match(/^(\s*[:：]\s*)(.*)$/);
+    if (colon) return `${colon[1]}${clean}`;
+    const indent = rawLine.match(/^(\s*)(.*)$/);
+    if (indent) return `${indent[1]}${clean}`;
+  }
+  return rawLine;
+}
+
+function replaceOptionLineText(rawLine, newText) {
+  const clean = String(newText ?? "").replace(/\r?\n+/g, " ").trim();
+  if (!clean) return rawLine;
+  const m = rawLine.match(/^(\s*\?\s*)(.*?)(\s*->.*)$/);
+  if (!m) return rawLine;
+  const safe = clean.includes("->") ? `"${clean.replace(/"/g, '\\"')}"` : clean;
+  return `${m[1]}${safe}${m[3]}`;
+}
+
+function sceneSliceRange(model, scene, totalLines) {
+  const start = Math.max(0, (scene.line || 1) - 1);
+  let end = totalLines;
+  for (const s of model.scenes.values()) {
+    if (s.scene.file === scene.file && s.scene.line > scene.line) {
+      end = Math.min(end, s.scene.line - 1);
+    }
+  }
+  return [start, end];
+}
+
+async function readSceneSource(model, scene) {
+  const text = await host.files.text(scene.file);
+  const lines = text.split(/\r?\n/);
+  const [start, end] = sceneSliceRange(model, scene, lines.length);
+  return lines.slice(start, end).join("\n").replace(/\n+$/, "");
+}
+
+async function writeSceneSource(model, scene, nextSlice) {
+  const text = await host.files.text(scene.file);
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const [start, end] = sceneSliceRange(model, scene, lines.length);
+  const replacement = String(nextSlice ?? "").replace(/\r?\n$/, "").split(/\r?\n/);
+  if (end < lines.length && replacement.length && replacement[replacement.length - 1] !== "") {
+    replacement.push("");
+  }
+  const nextLines = [...lines.slice(0, start), ...replacement, ...lines.slice(end)];
+  state.ownWriteAt = Date.now();
+  await host.files.write(scene.file, nextLines.join(eol));
+}
 
 async function readProject() {
   let game;
@@ -517,6 +588,7 @@ function reveal(id) {
 
 function select(id, scroll = false) {
   state.selected = id;
+  state.editingSource = false;
   for (const [key, el] of nodeEls) {
     el.classList.toggle("selected", key === id);
     el.setAttribute("aria-pressed", String(key === id));
@@ -525,23 +597,158 @@ function select(id, scroll = false) {
   drawDetail(app.querySelector(".detail"));
 }
 
+function makeInlineEditable(el, initialValue, { multiline = true, onSave }) {
+  el.classList.add("editable-text");
+  el.title = t.clickToEdit;
+  el.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const input = multiline
+      ? h("textarea", { class: "inline-edit", rows: String(Math.max(2, Math.min(6, Math.ceil(initialValue.length / 26)))) })
+      : h("input", { class: "inline-edit", type: "text" });
+    input.value = initialValue;
+    let finished = false;
+    const cancel = () => {
+      if (finished) return;
+      finished = true;
+      input.replaceWith(el);
+    };
+    const commit = async () => {
+      if (finished) return;
+      finished = true;
+      const next = input.value.trim();
+      if (!next || next === initialValue.trim()) {
+        input.replaceWith(el);
+        return;
+      }
+      const changed = await onSave(next);
+      if (changed) {
+        host.request("ui.toast", { message: t.saved, tone: "success" }).catch(() => {});
+        await refresh();
+      } else {
+        input.replaceWith(el);
+      }
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cancel();
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        commit();
+      }
+    });
+    input.addEventListener("blur", commit);
+    el.replaceWith(input);
+    input.focus();
+    input.select();
+  });
+  return el;
+}
+
 function drawDetail(detail) {
   if (!detail) return;
   const model = state.model;
   const s = model.scenes.get(state.selected);
   if (!s) return detail.replaceChildren(h("p", { class: "quiet" }, t.pick));
+
+  const head = h(
+    "div",
+    { class: "scene-head" },
+    h("h2", { class: "scene-name", title: s.id }, s.id),
+    h(
+      "div",
+      { class: "scene-actions" },
+      h(
+        "button",
+        {
+          class: "scene-btn",
+          type: "button",
+          onclick: () => {
+            state.editingSource = !state.editingSource;
+            drawDetail(detail);
+          },
+        },
+        state.editingSource ? t.doneEdit : t.editSource,
+      ),
+    ),
+  );
+
+  if (state.editingSource) {
+    const editor = h("textarea", { class: "source-editor", spellcheck: "false" });
+    const saveNow = async () => {
+      await writeSceneSource(model, s.scene, editor.value);
+      state.editingSource = false;
+      host.request("ui.toast", { message: t.saved, tone: "success" }).catch(() => {});
+      await refresh();
+    };
+    editor.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveNow();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        state.editingSource = false;
+        drawDetail(detail);
+      }
+    });
+    readSceneSource(model, s.scene)
+      .then((src) => {
+        if (editor.isConnected) editor.value = src;
+      })
+      .catch(() => {});
+
+    detail.replaceChildren(
+      ...[
+        head,
+        h("p", { class: "quiet" }, t.sourceHint),
+        s.problems.length && h("omg-banner", { tone: "bad" }, h("div", { class: "problems" }, ...s.problems.map((p) => h("div", {}, p)))),
+        h(
+          "div",
+          { class: "source-wrap" },
+          editor,
+          h(
+            "div",
+            { class: "source-foot" },
+            h(
+              "button",
+              {
+                class: "scene-btn",
+                type: "button",
+                onclick: () => {
+                  state.editingSource = false;
+                  drawDetail(detail);
+                },
+              },
+              t.cancel,
+            ),
+            h("button", { class: "scene-btn primary", type: "button", onclick: saveNow }, t.saveSource),
+          ),
+        ),
+      ].filter(Boolean),
+    );
+    return;
+  }
+
   const go = (to) => (model.scenes.has(to) ? h("button", { class: "go", type: "button", onclick: () => select(to, true) }, `→ ${to}`) : h("span", { class: "go missing" }, `→ ${to}`));
   const lines = [];
   s.scene.steps.forEach((step, i) => {
     const prev = s.scene.steps[i - 1];
     if (step.t === "say") {
       const c = step.who ? model.cast[step.who] : undefined;
+      const textEl = makeInlineEditable(
+        h("span", { class: "text" }, step.text.replace(/\[wait=\d+\]/g, "")),
+        step.text,
+        {
+          multiline: true,
+          onSave: (nextText) => updateGalLine(s.scene.file, step.line, (raw) => replaceSayLineText(raw, step, nextText)),
+        },
+      );
       lines.push(
         h(
           "div",
           { class: "say" + (step.who ? "" : " narration") },
           step.who ? h("span", { class: "who", style: `color:${c?.color ?? "inherit"}` }, step.who, step.expr && step.expr !== "neutral" ? h("span", { class: "expr" }, exprOf(step.expr)) : undefined) : undefined,
-          h("span", { class: "text" }, step.text.replace(/\[wait=\d+\]/g, "")),
+          textEl,
         ),
       );
     } else if (step.t === "cmd") lines.push(h("div", { class: "direction" }, describe(step)));
@@ -554,14 +761,18 @@ function drawDetail(detail) {
         h(
           "div",
           { class: "menu" },
-          ...step.options.map((o) =>
-            h(
+          ...step.options.map((o) => {
+            const optText = makeInlineEditable(h("span", { class: "option-text" }, o.text), o.text, {
+              multiline: false,
+              onSave: (nextText) => updateGalLine(s.scene.file, o.line, (raw) => replaceOptionLineText(raw, nextText)),
+            });
+            return h(
               "div",
               { class: "option" },
-              h("span", { class: "option-text" }, o.text),
+              optText,
               h("span", { class: "option-meta" }, go(o.target), o.effects.length ? h("span", { class: "mono" }, o.effects.map(formatEffect).join(", ")) : undefined, o.when ? h("span", { class: "cond" }, t.when(formatExpr(o.when))) : undefined),
-            ),
-          ),
+            );
+          }),
         ),
       );
   });
@@ -569,7 +780,7 @@ function drawDetail(detail) {
   if (next) lines.push(h("div", { class: "flow" }, h("span", { class: "cond" }, t.runsOn), go(next.to)));
   detail.replaceChildren(
     ...[
-      h("h2", { class: "scene-name" }, s.id),
+      head,
       !model.reached.has(s.id) && h("p", { class: "quiet" }, t.unreachable),
       s.problems.length && h("omg-banner", { tone: "bad" }, h("div", { class: "problems" }, ...s.problems.map((p) => h("div", {}, p)))),
       h("div", { class: "script" }, ...lines),
@@ -592,6 +803,7 @@ async function refresh() {
 }
 
 host.on("files", ({ paths } = {}) => {
+  if (!paths && Date.now() - state.ownWriteAt < 2000) return;
   if (paths && !paths.some((p) => p === "game.json" || p === "characters.json" || p.endsWith(".gal") || p.startsWith("characters/"))) return;
   if (paths?.some((p) => p.startsWith("characters/"))) avatars.clear();
   refresh();
