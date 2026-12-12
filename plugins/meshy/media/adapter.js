@@ -1,5 +1,7 @@
 // The host owns credentials, input bytes, paid-step receipts and shared rigs.
-const BASE = "https://api.meshy.ai/openapi/";
+// Every request uses Meshy API v2: v1 and the Text to 3D preview/refine flow
+// stop working on 2027-03-15 (https://docs.meshy.ai/api/deprecations).
+const BASE = "https://api.meshy.ai/openapi/v2/";
 const ENDPOINTS = [
   "text-to-3d",
   "image-to-3d",
@@ -12,8 +14,19 @@ const ENDPOINTS = [
 
 function endpoint(name) {
   if (!ENDPOINTS.includes(name)) throw new Error("Invalid Meshy endpoint");
-  return BASE + (name === "text-to-3d" ? "v2/" : "v1/") + name;
+  return BASE + name;
 }
+
+// v2 requires a texture model on every textured task. The canvas offers the
+// v1 retexture versions, so they map to the v2 model Meshy recommends; Meshy 6
+// textures are not on v2.
+const TEXTURE_MODELS = {
+  latest: "meshy-7",
+  "meshy-7": "meshy-7",
+  "meshy-6": "meshy-7",
+  "meshy-6-lite": "meshy-6-lite",
+  "meshy-n1": "meshy-n1",
+};
 
 function taskId(value) {
   // IDs are opaque; encode them only when constructing a path.
@@ -23,7 +36,16 @@ function taskId(value) {
 }
 
 async function read(response) {
-  if (!response.ok) throw new Error(`Meshy answered HTTP ${response.status}`);
+  if (!response.ok) {
+    // v2 errors carry a message people can act on, such as a retired model.
+    const message = await response
+      .json()
+      .then((body) => (typeof body?.message === "string" ? body.message : ""))
+      .catch(() => "");
+    throw new Error(
+      `Meshy answered HTTP ${response.status}${message ? `: ${message}` : ""}`,
+    );
+  }
   return response.json();
 }
 
@@ -35,12 +57,13 @@ async function submit(host, step, name, json) {
       json,
     }),
   );
-  return taskId(answer?.result ?? answer?.id);
+  return taskId(answer?.id);
 }
 
-async function query(host, name, id) {
+// Every v2 task, whichever endpoint created it, is read from /tasks.
+async function query(host, id) {
   const answer = await read(
-    await host.fetch(endpoint(name) + "/" + encodeURIComponent(taskId(id)), {
+    await host.fetch(BASE + "tasks/" + encodeURIComponent(taskId(id)), {
       auth: true,
     }),
   );
@@ -135,17 +158,18 @@ export default {
       } else if (input.operation === "retexture") {
         if (refs.length > 1 || Boolean(refs.length) === Boolean(prompt.trim()))
           throw new Error("Choose one style image or enter a texture prompt");
-        const model = input.options?.textureModel ?? "latest";
-        if (!["latest", "meshy-7", "meshy-6", "meshy-6-lite"].includes(model))
-          throw new Error("Unknown Meshy texture model");
+        const model = TEXTURE_MODELS[input.options?.textureModel ?? "latest"];
+        if (!model) throw new Error("Unknown Meshy texture model");
+        if (model === "meshy-n1" && (!refs.length || input.pbr))
+          throw new Error("Meshy N1 textures from a style image, without PBR");
         name = "retexture";
         body = {
           model_url: file(input.source, true),
-          ai_model: model,
+          texture_model: model,
           enable_pbr: input.pbr,
           ...(refs.length
-            ? { image_style_url: file(refs[0]) }
-            : { text_style_prompt: prompt }),
+            ? { texture_image_url: file(refs[0]) }
+            : { texture_prompt: prompt }),
         };
       } else {
         const settings = input.modelSettings;
@@ -155,10 +179,18 @@ export default {
         )
           throw new Error("Configure the Meshy model type");
         forwardAxis = "+Z";
+        // One task makes the shape and, with a texture model, paints it.
         const common = {
           ai_model: input.model,
           target_polycount: input.targetPolycount,
           ...(input.options?.pose ? { pose_mode: input.options.pose } : {}),
+          should_texture: input.texture,
+          ...(input.texture
+            ? { texture_model: "meshy-7", enable_pbr: input.pbr }
+            : {}),
+          ...(settings.modelType === "standard"
+            ? { should_remesh: true, topology: "triangle" }
+            : {}),
         };
         if (input.operation === "text") {
           if (refs.length || !prompt.trim() || prompt.length > 800)
@@ -166,16 +198,7 @@ export default {
               "Meshy text generation needs a prompt up to 800 characters",
             );
           name = "text-to-3d";
-          body = {
-            ...common,
-            mode: "preview",
-            prompt,
-            model_type: settings.modelType,
-            topology: "triangle",
-            ...(settings.modelType === "standard"
-              ? { should_remesh: true }
-              : {}),
-          };
+          body = { ...common, prompt };
         } else if (input.operation === "image") {
           name = settings.imageOperation;
           if (
@@ -193,11 +216,6 @@ export default {
             ...(name === "image-to-3d"
               ? { image_url: file(refs[0]) }
               : { image_urls: refs.map((ref) => file(ref)) }),
-            should_texture: input.texture,
-            enable_pbr: input.texture && input.pbr,
-            ...(settings.modelType === "smart-topology"
-              ? { model_type: "smart-topology" }
-              : { should_remesh: true, topology: "triangle" }),
           };
         } else throw new Error("Unsupported Meshy operation");
       }
@@ -207,8 +225,6 @@ export default {
           phase: "generation",
           name,
           id,
-          refine: input.operation === "text" && input.texture,
-          pbr: input.pbr,
           forwardAxis,
         },
         retryAfter: 2,
@@ -217,7 +233,7 @@ export default {
 
     async check(task, host) {
       if (task?.phase === "rig") {
-        const answer = await query(host, "rigging", task.rigId);
+        const answer = await query(host, task.rigId);
         if (pending(answer)) return { retryAfter: 2 };
         if (failed(answer))
           return { error: "Meshy rigging failed or was canceled" };
@@ -225,11 +241,7 @@ export default {
       }
       if (!["generation", "animation"].includes(task?.phase))
         throw new Error("Invalid Meshy task state");
-      const answer = await query(
-        host,
-        task.phase === "animation" ? "animations" : task.name,
-        task.id,
-      );
+      const answer = await query(host, task.id);
       if (pending(answer)) return { retryAfter: 2 };
       if (failed(answer))
         return {
@@ -246,15 +258,16 @@ export default {
         // batches too, after a restart or an expired/failed download.
         const outputs = [];
         for (const id of batches) {
-          const batch =
-            id === task.id ? answer : await query(host, "animations", id);
+          const batch = id === task.id ? answer : await query(host, id);
           if (pending(batch)) return { retryAfter: 2 };
           if (failed(batch))
             return { error: "Meshy animation failed or was canceled" };
-          outputs.push(output(batch.result?.animation_glb_url, id, "+Z"));
+          outputs.push(output(batch.output?.animation_glb_url, id, "+Z"));
         }
         return { outputs };
       }
+      // A text job saved by 0.1.2 or earlier, still waiting for its refine;
+      // the refine route works until 2027-03-15.
       if (task.refine) {
         const id = await submit(host, "refine", "text-to-3d", {
           mode: "refine",
@@ -264,7 +277,9 @@ export default {
         return { task: { ...task, id, refine: false }, retryAfter: 2 };
       }
       return {
-        outputs: [output(answer.model_urls?.glb, task.id, task.forwardAxis)],
+        outputs: [
+          output(answer.output?.model_urls?.glb, task.id, task.forwardAxis),
+        ],
       };
     },
 
@@ -279,7 +294,7 @@ export default {
         });
         return { value: { taskId } };
       }
-      const answer = await query(host, "rigging", previous.taskId);
+      const answer = await query(host, previous.taskId);
       if (failed(answer)) return { valid: false };
       if (pending(answer)) return { valid: true };
       if (!Number.isFinite(answer.expires_at) || answer.expires_at <= 0)
@@ -294,19 +309,22 @@ export default {
       if (!Array.isArray(items))
         throw new Error("Meshy returned no animation library");
       return {
-        actions: items.map((item) => ({
-          id: item.action_id,
-          name: item.name,
-          ...(item.category ? { category: item.category } : {}),
-          ...(item.sub_category ? { subCategory: item.sub_category } : {}),
-          ...(item.preview_url ? { previewUrl: item.preview_url } : {}),
-        })),
+        // The library also lists quadruped moves; these rigs are humanoid.
+        actions: items
+          .filter((item) => (item.rig_type ?? "biped") === "biped")
+          .map((item) => ({
+            id: item.action_id,
+            name: item.name,
+            ...(item.category ? { category: item.category } : {}),
+            ...(item.sub_category ? { subCategory: item.sub_category } : {}),
+            ...(item.preview_url ? { previewUrl: item.preview_url } : {}),
+          })),
       };
     },
 
     async balance(_input, host) {
       const answer = await read(
-        await host.fetch(BASE + "v1/balance", { auth: true }),
+        await host.fetch(BASE + "balance", { auth: true }),
       );
       return {
         balance: answer?.balance,

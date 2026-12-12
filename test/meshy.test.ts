@@ -44,7 +44,7 @@ const json = (body: unknown, status = 200) =>
 const done = (id: string) => ({
   id,
   status: "SUCCEEDED",
-  model_urls: { glb: resultUrl },
+  output: { model_urls: { glb: resultUrl } },
 });
 const imageInput = {
   operation: "image",
@@ -69,29 +69,51 @@ const call = (
     fetch,
   });
 
-it("uses the Meshy generation endpoints, topology controls and durable text refinement", async () => {
+it("makes each model in one v2 task and finishes text jobs saved before the update", async () => {
   const requests: MediaFetchRequest[] = [];
   const fetch = async (r: MediaFetchRequest) => {
     requests.push(r);
     return wire(
       r.submission
-        ? { result: r.submission === "refine" ? "refined" : "created" }
-        : done("created"),
+        ? { id: r.submission === "refine" ? "refined" : "created" }
+        : done(r.url.split("/").at(-1)!),
     );
   };
   const image = await call("start", [imageInput], fetch);
-  assert.equal(requests[0]!.url, base + "v1/image-to-3d");
+  assert.equal(requests[0]!.url, base + "v2/image-to-3d");
   assert.equal(requests[0]!.submission, "generate");
   assert.deepEqual(requests[0]!.json, {
     ai_model: "meshy-t2",
     target_polycount: 4000,
     image_url: { $mediaFile: "ref" },
     should_texture: true,
+    texture_model: "meshy-7",
     enable_pbr: false,
-    model_type: "smart-topology",
   });
   assert.deepEqual(await call("check", [image.task], fetch), {
     outputs: [{ url: resultUrl, requestId: "created", forwardAxis: "+Z" }],
+  });
+  assert.equal(requests.at(-1)!.url, base + "v2/tasks/created");
+  const standard = {
+    ...imageInput,
+    model: "meshy-7.5",
+    modelSettings: {
+      imageOperation: "multi-image-to-3d",
+      modelType: "standard",
+    },
+    references: [{ file: "front" }, { file: "back" }],
+    targetPolycount: 30000,
+    texture: false,
+  };
+  await call("start", [standard], fetch);
+  assert.equal(requests.at(-1)!.url, base + "v2/multi-image-to-3d");
+  assert.deepEqual(requests.at(-1)!.json, {
+    ai_model: "meshy-7.5",
+    target_polycount: 30000,
+    image_urls: [{ $mediaFile: "front" }, { $mediaFile: "back" }],
+    should_texture: false,
+    should_remesh: true,
+    topology: "triangle",
   });
   const text = await call(
     "start",
@@ -99,11 +121,33 @@ it("uses the Meshy generation endpoints, topology controls and durable text refi
     fetch,
   );
   assert.equal(requests.at(-1)!.url, base + "v2/text-to-3d");
-  const refined = await call("check", [text.task], fetch);
+  assert.deepEqual(requests.at(-1)!.json, {
+    ai_model: "meshy-t2",
+    target_polycount: 4000,
+    should_texture: true,
+    texture_model: "meshy-7",
+    enable_pbr: false,
+    prompt: "a fox",
+  });
+  assert.equal(text.task.refine, undefined);
+  assert.deepEqual(await call("check", [text.task], fetch), {
+    outputs: [{ url: resultUrl, requestId: "created", forwardAxis: "+Z" }],
+  });
+  // 0.1.2 saved text jobs with a pending refine; they still finish.
+  const saved = {
+    phase: "generation",
+    name: "text-to-3d",
+    id: "preview",
+    refine: true,
+    pbr: false,
+    forwardAxis: "+Z",
+  };
+  const refined = await call("check", [saved], fetch);
   assert.equal(requests.at(-1)!.submission, "refine");
+  assert.equal(requests.at(-1)!.url, base + "v2/text-to-3d");
   assert.deepEqual(requests.at(-1)!.json, {
     mode: "refine",
-    preview_task_id: "created",
+    preview_task_id: "preview",
     enable_pbr: false,
   });
   assert.equal(refined.task.id, "refined");
@@ -134,7 +178,7 @@ it("uploads processing files through host handles and rejects ambiguous texture 
   const requests: MediaFetchRequest[] = [];
   const fetch = async (r: MediaFetchRequest) => {
     requests.push(r);
-    return wire({ result: "processed" });
+    return wire({ id: "processed" });
   };
   const input = {
     operation: "remesh",
@@ -162,30 +206,62 @@ it("uploads processing files through host handles and rejects ambiguous texture 
     ],
     fetch,
   );
+  assert.equal(requests[0]!.url, base + "v2/remesh");
+  // v2 has no Meshy 6 texture model; the canvas's Meshy 6 choice uses Meshy 7.
   assert.deepEqual(requests[1]!.json, {
     model_url: { $mediaFile: "model", mediaType: "application/octet-stream" },
-    text_style_prompt: "gold",
-    ai_model: "meshy-6",
+    texture_prompt: "gold",
+    texture_model: "meshy-7",
     enable_pbr: true,
   });
+  assert.equal(requests[1]!.url, base + "v2/retexture");
   await call(
     "start",
     [{ ...input, operation: "retexture", references: [{ file: "style" }] }],
     fetch,
   );
   assert.deepEqual(
-    (requests[2]!.json as Record<string, unknown>).image_style_url,
+    (requests[2]!.json as Record<string, unknown>).texture_image_url,
     { $mediaFile: "style" },
   );
+  assert.equal(
+    (requests[2]!.json as Record<string, unknown>).texture_model,
+    "meshy-7",
+  );
+  for (const [choice, model] of [
+    ["meshy-6-lite", "meshy-6-lite"],
+    ["meshy-n1", "meshy-n1"],
+  ]) {
+    await call(
+      "start",
+      [
+        {
+          ...input,
+          operation: "retexture",
+          references: [{ file: "style" }],
+          pbr: false,
+          options: { textureModel: choice },
+        },
+      ],
+      fetch,
+    );
+    assert.equal(
+      (requests.at(-1)!.json as Record<string, unknown>).texture_model,
+      model,
+    );
+  }
   for (const fields of [
     {},
     { prompt: "gold", references: [{ file: "style" }] },
     { prompt: "gold", options: { textureModel: "unknown" } },
+    // Meshy N1 paints from a style image, without PBR.
+    { prompt: "gold", options: { textureModel: "meshy-n1" } },
+    { references: [{ file: "style" }], options: { textureModel: "meshy-n1" } },
   ])
     await assert.rejects(
       call("start", [{ ...input, operation: "retexture", ...fields }], fetch),
     );
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 5);
 });
 
 it("batches thirty actions on one reusable rig and returns every GLB", async () => {
@@ -193,12 +269,12 @@ it("batches thirty actions on one reusable rig and returns every GLB", async () 
   const fetch = async (r: MediaFetchRequest) => {
     requests.push(r);
     if (r.reuse) return wire({ taskId: "rigged" });
-    if (r.submission) return wire({ result: r.submission });
+    if (r.submission) return wire({ id: r.submission });
     const id = r.url.split("/").at(-1)!;
     return wire({
       id,
       status: "SUCCEEDED",
-      result: { animation_glb_url: `https://assets.meshy.ai/${id}.glb` },
+      output: { animation_glb_url: `https://assets.meshy.ai/${id}.glb` },
     });
   };
   const actionIds = Array.from({ length: 30 }, (_, i) => i);
@@ -281,7 +357,7 @@ it("retains shared rigs on uncertain queries and replaces only known unusable ri
       ["rig", { source: { file: "character" }, heightMeters: 1.8 }, null],
       async (r) => {
         requests.push(r);
-        return wire({ result: "rigged" });
+        return wire({ id: "rigged" });
       },
     ),
     { value: { taskId: "rigged" } },
@@ -294,6 +370,7 @@ it("retains shared rigs on uncertain queries and replaces only known unusable ri
     height_meters: 1.8,
   });
   assert.equal(requests[0]!.submission, "rig");
+  assert.equal(requests[0]!.url, base + "v2/rigging");
 });
 
 type Request = {
@@ -343,9 +420,7 @@ async function setup(t: TestContext, reply?: Reply) {
     const custom = await reply?.(r);
     if (custom) return custom;
     if (r.method === "POST")
-      return json({
-        result: r.body?.mode === "refine" ? "refined" : "created",
-      });
+      return json({ id: r.body?.mode === "refine" ? "refined" : "created" });
     if (r.url.startsWith("https://assets.meshy.ai/"))
       return new Response(new Uint8Array(GLB), {
         headers: { "content-type": "model/gltf-binary" },
@@ -446,7 +521,7 @@ it("installs Beta presets and logo, expands files outside the sandbox and downlo
   assert.equal(s.requests.length, count);
 });
 
-it("resumes text refinement after shutdown without a second preview or refine", async (t) => {
+it("resumes text generation after shutdown without a second submission", async (t) => {
   const s = await setup(t);
   const model = s.provider.models[0]!;
   const input = {
@@ -466,11 +541,11 @@ it("resumes text refinement after shutdown without a second preview or refine", 
   let saved = false;
   for (let n = 0; n < 600 && !saved; n++) {
     saved = await readFile(path.join(s.root, "tasks/job-1.json"), "utf8")
-      .then((raw) => JSON.parse(raw).task?.id === "refined")
+      .then((raw) => JSON.parse(raw).task?.id === "created")
       .catch(() => false);
     if (!saved) await delay(10);
   }
-  assert.ok(saved, "refinement task was saved before shutdown");
+  assert.ok(saved, "generation task was saved before shutdown");
   controller.abort(new s.GenerationShutdown());
   await rejected;
   await s.media.close();
@@ -479,8 +554,8 @@ it("resumes text refinement after shutdown without a second preview or refine", 
     .generate3D(model, input, undefined, await s.journal());
   assert.deepEqual(result.bytes, GLB);
   assert.deepEqual(
-    s.requests.filter((r) => r.method === "POST").map((r) => r.body!.mode),
-    ["preview", "refine"],
+    s.requests.filter((r) => r.method === "POST").map((r) => r.url),
+    [base + "v2/text-to-3d"],
   );
   assert.equal(
     s.requests.some((r) => r.method === "DELETE"),
@@ -503,6 +578,13 @@ it("lists actions and credits without paid requests, rejecting malformed balance
           preview_url: invalid
             ? "https://evil.example/preview.mp4"
             : "https://cdn.meshy.ai/webapp-assets/feature-demo/animation/preview/biped/Walking_Woman.gif",
+          rig_type: "biped",
+        },
+        {
+          action_id: 700,
+          name: "Dog trot",
+          category: "dog",
+          rig_type: "quadruped",
         },
       ]);
   });
@@ -529,6 +611,10 @@ it("lists actions and credits without paid requests, rejecting malformed balance
     s.requests.every((r) => r.method === "GET"),
     true,
   );
+  assert.deepEqual(
+    [...new Set(s.requests.map((r) => r.url))],
+    [base + "v2/balance", base + "v2/animations/library"],
+  );
 });
 
 it("shares a pending paid rig across concurrent animations and keeps old jobs pinned after expiry", async (t) => {
@@ -541,7 +627,7 @@ it("shares a pending paid rig across concurrent animations and keeps old jobs pi
   const s = await setup(t, async (r) => {
     if (r.method === "POST" && r.url.endsWith("/rigging")) {
       rigs++;
-      return json({ result: `rig-${rigs}` });
+      return json({ id: `rig-${rigs}` });
     }
     if (r.method === "POST" && r.url.endsWith("/animations")) {
       batches++;
@@ -553,20 +639,20 @@ it("shares a pending paid rig across concurrent animations and keeps old jobs pi
           clips: (r.body!.action_ids as number[]).map((id) => `Action ${id}`),
         }),
       );
-      return json({ result: id });
+      return json({ id });
     }
-    if (r.url.includes("/rigging/"))
+    if (r.url.includes("/tasks/rig-"))
       return json({
         id: r.url.split("/").at(-1),
         status: rigStatus,
         expires_at: expiresAt,
       });
-    if (r.url.includes("/animations/")) {
+    if (r.url.includes("/tasks/batch-")) {
       const id = r.url.split("/").at(-1)!;
       return json({
         id,
         status: "SUCCEEDED",
-        result: { animation_glb_url: `https://assets.meshy.ai/${id}.glb` },
+        output: { animation_glb_url: `https://assets.meshy.ai/${id}.glb` },
       });
     }
     if (files.has(r.url))
@@ -647,7 +733,7 @@ it("retains an ambiguous paid submission and rejects unsafe output URLs without 
     if (r.method === "GET" && r.url.startsWith(base))
       return json({
         ...done("created"),
-        model_urls: { glb: "https://unapproved.example/model.glb" },
+        output: { model_urls: { glb: "https://unapproved.example/model.glb" } },
       });
   });
   const model = s.provider.models[0]!;
@@ -718,7 +804,7 @@ it("merges all eleven requested animation clips through the real host", async (t
   let count = 0;
   const s = await setup(t, async (r) => {
     if (r.method === "POST" && r.url.endsWith("/rigging"))
-      return json({ result: "rig" });
+      return json({ id: "rig" });
     if (r.method === "POST" && r.url.endsWith("/animations")) {
       const id = `batch-${++count}`;
       files.set(
@@ -728,16 +814,16 @@ it("merges all eleven requested animation clips through the real host", async (t
           clips: (r.body!.action_ids as number[]).map((id) => `Action ${id}`),
         }),
       );
-      return json({ result: id });
+      return json({ id });
     }
-    if (r.url.includes("/rigging/"))
+    if (r.url.endsWith("/tasks/rig"))
       return json({ id: "rig", status: "SUCCEEDED" });
-    if (r.url.includes("/animations/")) {
+    if (r.url.includes("/tasks/batch-")) {
       const id = r.url.split("/").at(-1)!;
       return json({
         id,
         status: "SUCCEEDED",
-        result: { animation_glb_url: `https://assets.meshy.ai/${id}.glb` },
+        output: { animation_glb_url: `https://assets.meshy.ai/${id}.glb` },
       });
     }
     if (files.has(r.url))
@@ -774,12 +860,12 @@ it("refreshes every batch download URL when resuming a completed animation", asy
   let revision = 0;
   const fetch = async (r: MediaFetchRequest) => {
     if (r.reuse) return wire({ taskId: "rig" });
-    if (r.submission) return wire({ result: r.submission });
+    if (r.submission) return wire({ id: r.submission });
     const id = r.url.split("/").at(-1)!;
     return wire({
       id,
       status: "SUCCEEDED",
-      result: {
+      output: {
         animation_glb_url: `https://assets.meshy.ai/${id}.glb?revision=${revision}`,
       },
     });
