@@ -1,0 +1,61 @@
+{
+  "$schema": "https://www.ohmygame.ai/schema/plugin-2.json",
+  "id": "ohmygame/meowa",
+  "version": "0.1.0",
+  "engines": {
+    "ohmygame-api": "^2.30.0"
+  },
+  "displayName": "%plugin.name%",
+  "description": "%plugin.description%",
+  "longDescription": "%plugin.longDescription%",
+  "icon": "./assets/icon.png",
+  "categories": ["art"],
+  "beta": true,
+  "capabilities": {
+    "network": ["api.meowa.ai"]
+  },
+  "configuration": {
+    "apiKey": {
+      "type": "secret",
+      "title": "%config.apiKey.title%",
+      "description": "%config.apiKey.description%"
+    }
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "meowa",
+        "title": "%plugin.name%",
+        "icon": "./assets/icon.png",
+        "apiKey": "apiKey",
+        "media": {
+          "adapter": "./media/adapter.js",
+          "image": {
+            "recoverable": true,
+            "maxMinutes": 30,
+            "models": [
+              {
+                "id": "pixel-character-64",
+                "title": "%model.character%",
+                "supportsResolution": false,
+                "resolutions": [],
+                "supportsAspectRatio": false,
+                "aspectRatios": [],
+                "maxReferenceImages": 0
+              },
+              {
+                "id": "pixel-prop-64",
+                "title": "%model.prop%",
+                "supportsResolution": false,
+                "resolutions": [],
+                "supportsAspectRatio": false,
+                "aspectRatios": [],
+                "maxReferenceImages": 0
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
