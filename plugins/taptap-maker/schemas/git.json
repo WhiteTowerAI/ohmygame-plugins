@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["status", "sync"],
+      "description": "status: local state and how far it is ahead of or behind Maker's main (fetches first); sync: pull Maker's main into the project, keeping uncommitted local edits."
+    }
+  },
+  "required": ["action"],
+  "additionalProperties": false
+}

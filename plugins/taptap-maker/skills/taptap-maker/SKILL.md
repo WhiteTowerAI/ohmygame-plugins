@@ -18,3 +18,11 @@ Use `ohmygame__taptap-maker__maker_preview` with `status`, `install`, `start`, `
 ## Submit
 
 Submit, push, or build remotely only on an explicit request: review the changes, then call `maker_build_current_directory` with `target_dir`. It commits and pushes `main` before building, even in a clean workspace. Report partial success, and inspect an unknown outcome before retrying. A build is not a publication; give the user the returned link to Maker's preview page. For the TapTap store page, review, and release, use the TapTap Release Skill.
+
+## Sync
+
+Maker's main can move without a local commit: a build can push a follow-up commit of Maker's own, such as the first build's `.project` configs and asset `.meta` files. After a successful build, call `ohmygame__taptap-maker__maker_git` with `status`; when it is behind, call it with `sync`, then confirm with `maker_status_lite`. Sync before editing whenever status reports `needs_pull` or `diverged`. Sync keeps uncommitted local edits. On `outcome: "conflict"` the merge was already aborted: use the listed `conflictFiles`, explain both sides, and ask before resolving. On `outcome: "blocked"`, stop and ask the user. Do not stash, rebase, or run Git to pull yourself.
+
+## Ads
+
+For any ad-related request, read `read_maker_ads_integration_guide` (the `maker://ads-integration-guide` resource) before `get_ad_config`.

@@ -2,7 +2,7 @@
   "$schema": "https://www.ohmygame.ai/schema/plugin-2.json",
   "id": "ohmygame/taptap-maker",
   "beta": true,
-  "version": "1.0.6",
+  "version": "1.0.7",
   "engines": { "ohmygame-api": "^2.3.0" },
   "displayName": "%displayName%",
   "description": "%description%",
@@ -50,6 +50,12 @@
         "input": "./schemas/preview.json",
         "output": "./schemas/preview-output.json",
         "timeoutSeconds": 900
+      },
+      {
+        "name": "maker_git",
+        "description": "Check or pull the Maker project's Git state against Maker's main. status: local state with ahead and behind counts (fetches). sync: fetch, then fast-forward or merge Maker's main, keeping uncommitted local edits; on conflicts the merge is aborted and the files are listed. A Maker build can push its own follow-up commit, so check after a build and sync when behind.",
+        "input": "./schemas/git.json",
+        "timeoutSeconds": 300
       }
     ],
     "commands": [
@@ -82,7 +88,10 @@
         "args": ["./scripts/mcp.mjs"],
         "tools": [
           "maker_status_lite",
+          "read_maker_status",
+          "read_maker_ads_integration_guide",
           "maker_build_current_directory",
+          "generate_resource_meta",
           "generate_image",
           "batch_generate_images",
           "edit_image",

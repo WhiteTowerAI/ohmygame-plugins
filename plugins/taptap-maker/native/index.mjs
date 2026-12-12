@@ -1,4 +1,4 @@
-// TapTap Maker for OhMyGame: the panel's commands, the agent's preview tool
+// TapTap Maker for OhMyGame: the panel's commands, the agent's preview and Git tools
 // and the Maker project type. The Maker CLI lives in the plugin's data folder,
 // shared by every project; its sign-in stays in the person's home folder.
 import * as maker from "./maker.mjs";
@@ -33,6 +33,10 @@ export function activate(context) {
   context.registerTool(
     "maker_preview",
     call((options, input) => maker.preview(options, input.action)),
+  );
+  context.registerTool(
+    "maker_git",
+    call((options, input) => maker.git(options, input.action)),
   );
   // A new Maker project starts empty apart from ohmygame.json; the panel
   // creates or connects the Maker project, which needs a signed-in account.
