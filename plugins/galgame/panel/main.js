@@ -2,7 +2,7 @@
 // Left: cast list & creation entry points.
 // Center: live stage with all preview / tryout controls (backdrop, gaze, expressions, actions, mouth, snapshot).
 // Right: persistent character editor (profile, model swap/import, default framing, motion feel, remove).
-import { connect } from "/_ohmygame/plugin-ui.js";
+import { connect } from "./bridge.js";
 import { Player } from "./vendor/livliv-player/index.js";
 import { createSpeech } from "./vendor/livliv-player/voice.js";
 import { TEXT, ACTIONS, STANDARD_EXPRESSIONS } from "./i18n.js";
@@ -1119,6 +1119,7 @@ function load(c) {
 function render() {
   const chars = state.file?.characters ?? [];
   if (!chars.length) {
+    host.state("No characters configured yet", { characters: [] });
     app.replaceChildren(
       h(
         "div",
@@ -1136,6 +1137,12 @@ function render() {
   }
   const selected = chars.find((c) => c.name === state.selected) ?? chars[0];
   state.selected = selected.name;
+  host.state(`Selected character "${selected.name}" (${chars.length} total)`, {
+    selected: selected.name,
+    model: selected.model ?? null,
+    sprites: Object.keys(spritesOf(selected)),
+    characters: chars.map((c) => c.name),
+  });
   const panel = h("div", { class: "panel" + (state.castCollapsed ? " cast-collapsed" : "") });
   panel.append(castList(chars, selected, panel), ...detail(selected));
   app.replaceChildren(panel);
@@ -2684,7 +2691,7 @@ function buildEditorCards(c, info, savedNote, stage) {
   }
 
   // Card: Character Voice & Speech (collapsible, available for both live & text-only characters)
-  const voiceSelect = h("select", { class: "select-input", "aria-label": t.ttsVoice });
+  const voiceSelect = h("omg-select", { class: "select-input", size: "sm", "aria-label": t.ttsVoice, value: draft.ttsVoice });
   const noVoicesNote = h("div", { class: "quiet" }, t.ttsNoVoices);
   const testVoiceBtn = h(
     "button",
@@ -2708,14 +2715,11 @@ function buildEditorCards(c, info, savedNote, stage) {
     const current = draft.ttsVoice;
     const list = listSystemVoices();
     const hasDeviceVoices = Boolean(speechApi && list.length);
-    const presetGroup = h(
-      "optgroup",
-      { label: t.ttsGroupPreset },
+    const options = [
       h("option", { value: "" }, t.ttsAuto),
       h("option", { value: "female" }, t.ttsPresetFemale),
       h("option", { value: "male" }, t.ttsPresetMale),
-    );
-    const groups = [presetGroup];
+    ];
     const deviceOptions = [];
     const seen = new Set();
     if (current && !PRESET_VALUES.has(current.toLowerCase()) && !list.some((v) => v.name === current)) {
@@ -2727,9 +2731,11 @@ function buildEditorCards(c, info, savedNote, stage) {
       seen.add(v.name);
       deviceOptions.push(h("option", { value: v.name }, formatVoiceLabel(v)));
     }
-    if (deviceOptions.length) groups.push(h("optgroup", { label: t.ttsGroupDevice }, ...deviceOptions));
-    voiceSelect.replaceChildren(...groups);
-    voiceSelect.value = current;
+    if (deviceOptions.length) {
+      options.push(h("option", { value: "__device_header__", disabled: true }, `── ${t.ttsGroupDevice} ──`), ...deviceOptions);
+    }
+    voiceSelect.setAttribute("value", current);
+    voiceSelect.replaceChildren(...options);
     noVoicesNote.style.display = hasDeviceVoices ? "none" : "";
     testVoiceBtn.disabled = !draft.tts || !hasDeviceVoices;
   };
@@ -2777,7 +2783,7 @@ function buildEditorCards(c, info, savedNote, stage) {
   const voiceFields = h(
     "div",
     { class: "voice-fields" + (draft.tts ? "" : " muted") },
-    h("label", { class: "select-row" }, h("span", { class: "slider-label" }, t.ttsVoice), voiceSelect),
+    h("div", { class: "select-row" }, h("span", { class: "slider-label" }, t.ttsVoice), voiceSelect),
     pitchCtrl.el,
     rateCtrl.el,
   );
@@ -2804,7 +2810,7 @@ function buildEditorCards(c, info, savedNote, stage) {
         ttsSwitch.checked = true;
         voiceFields.classList.remove("muted");
         testVoiceBtn.disabled = !speechApi || !listSystemVoices().length;
-        voiceSelect.value = "";
+        voiceSelect.setAttribute("value", "");
         pitchCtrl.setValue(1);
         rateCtrl.setValue(1);
         save(true);

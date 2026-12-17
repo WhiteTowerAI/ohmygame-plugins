@@ -32,7 +32,7 @@ The script format is in [references/script.md](references/script.md). Read it be
    - CG: a full-screen event picture, shown with `@cg <id>`. The LivLiv characters' licence doesn't cover making new pictures from them, so ask the person before making CG of a LivLiv character.
    - Music: loops for `@bgm`, ambience for `@bgs`, short sounds for `@se`.
    - Voices: generate speech for a line, save it as `assets/voice/<id>.mp3` and add `voice=<id>` to the line: `濑名[smile, voice=sena_012]: …`. The character's mouth follows the voice. Give each character one voice and keep it.
-6. **Check.** Run `node engine/check.mjs` after every change to the story or characters and fix every error. Treat warnings as things to look at: a long line, a scene nothing leads to, a scene that runs on into the next.
+6. **Check.** Run `omg galgame check` (or `node engine/check.mjs`) after every change to the story or characters and fix every error. Treat warnings as things to look at: a long line, a scene nothing leads to, a scene that runs on into the next.
 7. **Playtest.** Play the game in the preview. Walk each route to its ending and look at the screens: a character cut off badly, text overflowing the box, a choice hiding a face, a background that doesn't match the light. See "Playtesting" below.
 
 ## The look

@@ -2,7 +2,7 @@
 // .gal files, and the selected scene to read. It only shows the story; the
 // agent writes it. The scripts are read with a copy of the engine's own
 // reader (script.js, kept the same as templates/galgame/engine/script.js).
-import { connect } from "/_ohmygame/plugin-ui.js";
+import { connect } from "./bridge.js";
 import { emptyStory, parseInto, castOf, meantAsName, CHARACTER_COMMANDS } from "./script.js";
 import { readAvatar } from "./package.js";
 import { STORY_TEXT } from "./story-i18n.js";
@@ -358,17 +358,37 @@ let graphEl;
 let graphSize;
 let nodeEls = new Map();
 
+function publishSceneState() {
+  if (state.error || !state.model?.scenes?.size) {
+    host.state(state.error || "No scenes yet", null);
+    return;
+  }
+  const current = state.model.scenes.get(state.selected);
+  if (!current) return;
+  host.state(`Selected scene "${current.id}" (${current.scene.file}:${current.scene.line})`, {
+    selected: current.id,
+    file: current.scene.file,
+    line: current.scene.line,
+    reachable: state.model.reached.has(current.id),
+    problems: current.problems,
+    totalScenes: state.model.scenes.size,
+  });
+}
+
 function render() {
   if (state.error) {
+    publishSceneState();
     app.replaceChildren(h("div", { class: "empty" }, h("omg-banner", { tone: "warning" }, state.error)));
     return;
   }
   const model = state.model;
   if (!model.scenes.size) {
+    publishSceneState();
     app.replaceChildren(h("div", { class: "empty" }, ...model.failed.map((f) => h("omg-banner", { tone: "warning" }, f)), h("omg-empty", { heading: t.empty, description: t.emptyHint })));
     return;
   }
   if (!model.scenes.has(state.selected)) state.selected = model.start;
+  publishSceneState();
   const wrap = h("div", { class: "graph-wrap" }, graph(model));
   const detail = h("aside", { class: "detail" });
   app.replaceChildren(h("div", { class: "story" }, h("div", { class: "main" }, ...model.failed.map((f) => h("omg-banner", { tone: "warning" }, f)), wrap), detail));
@@ -589,6 +609,7 @@ function reveal(id) {
 function select(id, scroll = false) {
   state.selected = id;
   state.editingSource = false;
+  publishSceneState();
   for (const [key, el] of nodeEls) {
     el.classList.toggle("selected", key === id);
     el.setAttribute("aria-pressed", String(key === id));

@@ -1,0 +1,57 @@
+{
+  "name": "galgame",
+  "displayName": "Galgame",
+  "version": "0.1.0",
+  "description": {
+    "en": "Make galgames and visual novels: live characters that breathe, blink and lip-sync, branching scripts, saves and a backlog, published as a web page",
+    "zh-CN": "制作 Galgame / 视觉小说：会呼吸、眨眼、对口型的动态角色，分支剧本，存读档和回看，做完即可发布成网页"
+  },
+  "about": {
+    "en": "A new Galgame project opens with the playable 'Witch Trial of the Clocktower' sample story. Pick LivLiv's live characters in the Characters panel, preview their expressions and moves, and write who they are; leave the story to the agent: it plans routes and character voices, writes scenes in the script format, styles the UI theme, directs the camera and light, makes backgrounds and voices, and checks every route reaches an ending with the checker and a playtest. Games come with auto, skip, evidence collection, a backlog, save slots and settings, and play in desktop and phone browsers.",
+    "zh-CN": "新建一个 Galgame 项目，打开就有可直接游玩的《钟楼结界的魔女审判》完整示例。在“角色”面板里挑选 LivLiv 的动态角色、预览表情和动作、写下人设；故事交给 Agent：它按剧本格式设计走向与台词语气、编排镜头光影与界面主题、生成背景和配音，并用检查脚本和试玩确认每条路线都能走到结局。游戏自带自动播放、快进、证物收集、记录回看、多档存读和设置，电脑和手机浏览器都能直接玩。"
+  },
+  "try": [
+    {
+      "en": "Write a Gothic clocktower witch-trial mystery with four magical girls, clue investigation and three rounds of courtroom debate.",
+      "zh-CN": "写一个哥特钟楼里的魔女审判推理短篇，四位魔法少女，包含现场搜证与三轮法庭辩驳。"
+    },
+    {
+      "en": "The rebuttal beat feels flat: add a shatter sound, screen shake and push the camera in on Yoha when her alibi breaks.",
+      "zh-CN": "审判庭指认伪证那段太平了，击破证词时加屏幕震动、音效，再把镜头推近到夜羽。"
+    },
+    {
+      "en": "Play every ending and check no clue branch or route is unreachable.",
+      "zh-CN": "把所有结局都跑一遍，检查线索变量和分支有没有走不到的路线。"
+    }
+  ],
+  "icon": "assets/icon.svg",
+  "categories": [
+    "engine",
+    "story"
+  ],
+  "pages": [
+    {
+      "id": "characters",
+      "place": "project",
+      "area": "center",
+      "file": "panel/index.html",
+      "title": {
+        "en": "Characters",
+        "zh-CN": "角色"
+      }
+    },
+    {
+      "id": "story",
+      "place": "project",
+      "area": "center",
+      "file": "panel/story.html",
+      "title": {
+        "en": "Story",
+        "zh-CN": "剧情"
+      }
+    }
+  ],
+  "templates": "./templates",
+  "skills": "./skills",
+  "entries": "./entries.mjs"
+}
