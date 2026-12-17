@@ -1697,5 +1697,27 @@ window.galgame = {
   },
 };
 
+window.__OHMYGAME_PLAYTEST__ = () => {
+  const step = scene()?.steps[state.pc];
+  return {
+    title: game.title ?? "Galgame",
+    ...window.galgame.where(),
+    speaker: state.mode === "play" ? (step?.who ?? null) : null,
+    typing: Boolean(typing),
+    stage: {
+      bg: state.stage.bg || null,
+      cg: state.stage.cg || null,
+      inspect: state.stage.inspect?.id ?? null,
+      light: state.stage.light || null,
+      weather: state.stage.weather || null,
+      bgm: state.stage.bgm || null,
+      characters: Object.keys(state.stage.chars),
+    },
+    clues: state.clues.map((c) => c.id),
+    vars: state.vars,
+    problems: story.problems.length,
+  };
+};
+
 if (params.get("scene")) newGame(params.get("scene"));
 else toTitle();

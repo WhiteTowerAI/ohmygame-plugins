@@ -1058,7 +1058,7 @@ function resetPose(c) {
   if (c) applyCharacterFraming(c);
 }
 
-function exportSnapshot(c, { head = false } = {}) {
+async function exportSnapshot(c, { head = false } = {}) {
   if (!player || !loaded.info) return;
   const prevHead = Boolean(player.view.head);
   if (head !== prevHead) player.view.head = head;
@@ -1068,13 +1068,12 @@ function exportSnapshot(c, { head = false } = {}) {
     player.resize?.();
   }
   const stem = `${c.name || "character"}${head ? "-head" : ""}`;
-  const a = document.createElement("a");
-  a.href = dataUrl;
-  a.download = `${stem}.png`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  host.request("ui.toast", { message: t.snapshotSaved(stem), tone: "success" }).catch(() => {});
+  try {
+    await host.saveSnapshot(`${stem}.png`, dataUrl);
+    host.request("ui.toast", { message: t.snapshotSaved(stem), tone: "success" }).catch(() => {});
+  } catch (error) {
+    host.request("ui.toast", { message: error?.message ?? String(error), tone: "warning" }).catch(() => {});
+  }
 }
 
 function load(c) {

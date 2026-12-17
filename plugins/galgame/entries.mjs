@@ -403,10 +403,10 @@ export default [
         path: { type: "string", minLength: 1 },
         text: { type: "string" },
         base64: { type: "string" },
+        saveMedia: { type: "boolean" },
       },
     },
     async run(input, host) {
-      const clean = inProject(input.path, "path", { allowWrite: true });
       let bytes;
       if (typeof input.base64 === "string") {
         bytes = new Uint8Array(Buffer.from(input.base64, "base64"));
@@ -415,6 +415,14 @@ export default [
       } else {
         throw new Error("panel_write requires either text or base64.");
       }
+      if (input.saveMedia) {
+        const rawBase = path.posix.basename(String(input.path ?? "").replace(/\\/g, "/"));
+        const safeName = rawBase.replace(/[\x00-\x1f<>:"/\\|?*]+/g, "_").replace(/^\.+/, "") || "snapshot.png";
+        const saved = await host.save(safeName, bytes);
+        const savedPath = host.project ? path.relative(host.project, saved).split(path.sep).join("/") : saved;
+        return { text: `Saved ${savedPath}`, data: { savedPath }, files: [saved] };
+      }
+      const clean = inProject(input.path, "path", { allowWrite: true });
       const written = await host.write(clean, bytes);
       return { text: `Saved ${clean}`, files: [written] };
     },

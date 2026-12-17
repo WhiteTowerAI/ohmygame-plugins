@@ -4,7 +4,7 @@
 
 ## 本示例亮点
 
-- **商业级哥特幻想全套场景与事件 CG（`.webp`）**：内置 5 张统一画风的 16:9 紫罗兰哥特幻想场景（`courtroom`、`greenhouse`、`corridor`、`archive`、`dawn_tower`）与碎裂星辰沙漏特写 CG（`hourglass`），全部预绑定至 OhMyGame 画布节点，支持随时二次迭代。
+- **商业级哥特幻想全套场景与证物 CG（`.webp`）**：内置 5 张统一画风的 16:9 紫罗兰哥特幻想场景（`courtroom`、`greenhouse`、`corridor`、`archive`、`dawn_tower`）与 4 张事件/证物特写 CG（`hourglass`、`sleeve_grab`、`silver_watch`、`burnt_pact`），全部预绑定至 OhMyGame 画布（`.ohmygame/canvas/`），支持随时二次迭代。
 - **无切边全身动态立绘（`f05`～`f08`）**：四位主角全部采用 `1536×3072` 完整边缘全身模型，支持 `fit=whole`（全身景别）、`fit=knee`（法庭群像）与 `fit=frame`（质询特写）无缝切换，长发与饰品绝不裁边。
 - **双模式智能对口型与哥特配乐**：
   - 内置 3 首循环氛围 BGM（`clocktower_box.mp3`、`witch_trial.mp3`、`dawn_break.mp3`）与怀表秒针环境音（`ticking.mp3`）。
@@ -16,14 +16,18 @@
 - `game.json`：标题、初始证据/信任变量、标题配乐与剧本列表
 - `characters.json`：角色名、代表色、全身 `.livliv` 模型与默认景别配置
 - `theme.css`：黑曜石深紫与玫瑰金哥特审判庭 UI 主题
-- `canvas/`：已绑定全部场景与配音节点的 OhMyGame v2 画布工作台
+- `docs/art-and-voice-guide.md`：背景生图风格母版映射与角色配音替换指南
+- `.ohmygame/canvas/`：已绑定全部场景、证物 CG 与配音节点的 OhMyGame 画布工作台（`witch-trial-media`）
 - `story/prologue.gal`：第一幕（圣物爆裂冷开场与零点倒计时宣告）
-- `story/investigation.gal`：第二幕（三选二限时现场勘验）
+- `story/investigation.gal`：第二幕（三选二限时现场勘验与热点搜证）
 - `story/trial.gal`：第三幕（三轮魔法伪证击破与多景别交锋）
 - `story/endings.gal`：第四幕（五重分支结局）
 
-## 校验剧本
+## 校验与自动试玩
 
 ```bash
-node engine/check.mjs
+omg galgame check
+omg play
 ```
+
+（独立运行时也可执行 `node engine/check.mjs`。）

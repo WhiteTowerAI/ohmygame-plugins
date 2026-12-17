@@ -16,9 +16,9 @@
       "width": 440,
       "height": 680,
       "title": "生图与配音替换指南",
-      "description": "说明如何一键生成 5 张统一画风的 16:9 背景、1 张事件 CG 以及角色 TTS 语音并替换进剧本。",
+      "description": "说明如何在 OhMyGame Canvas 中一键重绘 5 张统一画风的 16:9 背景、4 张证物/事件 CG 以及角色配音并同步进剧本。",
       "data": {
-        "documentId": "art-and-voice-guide"
+        "path": "docs/art-and-voice-guide.md"
       }
     },
     {
@@ -240,14 +240,10 @@
         "y": 920
       },
       "title": "配乐节点｜魔女审判高速辩驳曲 (witch_trial.mp3)",
-      "description": "可选：使用音乐生成模型替换为更高规格管弦哥特法庭曲，导出覆盖 assets/bgm/witch_trial.mp3。",
+      "description": "可选：使用音乐生成模型替换为更高规格管弦哥特法庭曲，保存覆盖 assets/bgm/witch_trial.mp3。",
       "data": {
-        "kind": "music",
         "prompt": "High-stakes 152 BPM Gothic chamber orchestral courtroom cross-examination theme in D minor, urgent harpsichord ostinato, virtuosic solo violin, dramatic pipe organ chords and ticking clock percussion, anime mystery visual novel trial BGM, instrumental",
-        "params": {
-          "instrumental": true,
-          "loop": true
-        }
+        "assetId": "a7d41c2e-8f5b-4a39-9e1d-7b6c5a4f3e21"
       }
     },
     {
@@ -260,7 +256,6 @@
       "title": "角色配音｜艾玛法庭真相自白 (emma_confession.mp3)",
       "description": "选择温柔清澈的少女音色生成后保存为 assets/voice/emma_confession.mp3，在 trial.gal 标注 voice=emma_confession 即可触发真实音频 FFT 对口型。",
       "data": {
-        "kind": "speech",
         "prompt": "真不愧是我最引以为傲的记录官呢，希罗。没错，是我干的……因为一旦零点钟声敲响，第一个变成空白人偶的人，就是魔力最弱的你啊！"
       }
     },
@@ -274,7 +269,6 @@
       "title": "角色配音｜莉莉丝傲娇反击 (lilith_rebuttal.mp3)",
       "description": "选择锋利冷艳的少女御姐音色生成后保存为 assets/voice/lilith_rebuttal.mp3。",
       "data": {
-        "kind": "speech",
         "prompt": "闭嘴，蠢货！本小姐要是真凶，会蠢到把自己的绯红荆棘留在现场当签名吗？"
       }
     },
@@ -288,7 +282,6 @@
       "title": "角色配音｜夜羽冷静顶罪 (yoha_alibi.mp3)",
       "description": "选择清冷克制的三无少女音色生成后保存为 assets/voice/yoha_alibi.mp3。",
       "data": {
-        "kind": "speech",
         "prompt": "不必再查了，记录官。十一点五十五分，砸碎星辰沙漏的人是我。请直接落槌吧。"
       }
     },
@@ -302,7 +295,6 @@
       "title": "角色配音｜米拉慌乱指认 (mira_panic.mp3)",
       "description": "选择元气慌张的高音少女音色生成后保存为 assets/voice/mira_panic.mp3。",
       "data": {
-        "kind": "speech",
         "prompt": "抹、抹消全部记忆？！开什么玩笑——沙漏上缠着绯红荆棘，凶手肯定就是莉莉丝啊！"
       }
     }

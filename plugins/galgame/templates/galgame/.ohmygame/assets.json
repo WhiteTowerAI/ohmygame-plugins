@@ -63,6 +63,13 @@
       "prompt": "Match the exact 2D anime visual novel art style and warm candlelight chiaroscuro of the reference image. Dramatic close-up evidence illustration of a half-burnt ancient parchment manuscript page lying on a dark carved stone lectern, glowing embers along the charred curled edges, arcane crimson ink diagrams of an hourglass and a midnight clockface illuminated by flickering brass candlelight, gothic mystery atmosphere, no readable text, no hands.",
       "origin": "generated",
       "purpose": "asset"
+    },
+    "a7d41c2e-8f5b-4a39-9e1d-7b6c5a4f3e21": {
+      "name": "witch_trial.mp3",
+      "path": "assets/bgm/witch_trial.mp3",
+      "prompt": "High-stakes 152 BPM Gothic chamber orchestral courtroom cross-examination theme in D minor, urgent harpsichord ostinato, virtuosic solo violin, dramatic pipe organ chords and ticking clock percussion, anime mystery visual novel trial BGM, instrumental",
+      "origin": "generated",
+      "purpose": "asset"
     }
   }
 }

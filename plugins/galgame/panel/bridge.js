@@ -144,6 +144,12 @@ export async function connect() {
         await omg.call("galgame_panel_delete", { path: file });
       },
     },
+    async saveSnapshot(fileName, dataUrl) {
+      const base64 = String(dataUrl ?? "").replace(/^data:image\/[\w.+-]+;base64,/, "");
+      const res = await omg.call("galgame_panel_write", { path: fileName, base64, saveMedia: true });
+      await omg.copy({ imageUrl: dataUrl }).catch(() => {});
+      return res?.data?.savedPath ?? fileName;
+    },
     async request(method, params = {}) {
       if (method === "ui.toast") {
         showToast(params.message, params.tone);
