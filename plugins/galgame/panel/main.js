@@ -6,7 +6,7 @@ import { connect } from "./bridge.js";
 import { Player } from "./vendor/livliv-player/index.js";
 import { createSpeech } from "./vendor/livliv-player/voice.js";
 import { TEXT, ACTIONS, STANDARD_EXPRESSIONS } from "./i18n.js";
-import { readModelJson, readAvatar, describeModel } from "./package.js";
+import { readModelJson, readAvatar, describeModel, extractZipFiles } from "./package.js";
 import { nameProblem, renameIn } from "./script.js";
 
 const host = await connect();
@@ -78,6 +78,7 @@ const defaultDialogueTheme = () => ({ ...DIALOGUE_PRESETS.soft });
 // As the game's @look (engine/game.js): `free` lets the eyes wander; the stage's character stands centre, so "away" is to the right.
 const LOOKS = { player: [0, 0.05], away: [1, -0.3], left: [-1, 0], right: [1, 0] };
 const STRENGTHS = { light: 0.45, medium: 0.75, strong: 1 };
+const QUICK_ACTION_IDS = ["nod", "shake", "tilt", "hop", "shy"];
 const ACTION_GROUPS = {
   common: ["nod", "shake", "tilt", "hop", "shy", "wink"],
   happy: ["perk", "bounce", "laugh", "smug", "lean"],
@@ -87,6 +88,8 @@ const ACTION_GROUPS = {
   sharp: ["huff", "glare", "ponder", "skeptical", "squint"],
   stage: ["bow", "approach", "stepBack"],
 };
+const IMAGE_ACCEPT = "image/png,image/webp,image/jpeg,.png,.webp,.jpg,.jpeg";
+const AUDIO_ACCEPT = "audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/x-m4a,.mp3,.wav,.ogg,.m4a";
 const DEFAULT_SCALE = 0.9;
 const DEFAULT_Y = -0.04;
 const DEFAULT_FIT = "knee";
@@ -99,6 +102,7 @@ const EFFECT_SLIDER_KEYS = [...LEGACY_FACE_SHADER_KEYS, ...UNIVERSAL_EFFECT_SLID
 const EFFECT_KEYS = ["eyeShine", ...EFFECT_SLIDER_KEYS];
 const DEFAULT_EFFECTS = Object.fromEntries(EFFECT_KEYS.map((k) => [k, 0]));
 const app = document.getElementById("app");
+const pendingFileInputs = new Set();
 
 const h = (tag, attrs = {}, ...children) => {
   const el = document.createElement(tag);
@@ -111,6 +115,85 @@ const h = (tag, attrs = {}, ...children) => {
   el.append(...children.filter((c) => c !== undefined && c !== null && c !== false));
   return el;
 };
+
+/**
+ * Creates an in-DOM button-styled <label> covered by a live <input type="file">.
+ * Direct hit-testing on a connected <input type="file"> works reliably inside macOS
+ * Tauri WKWebView and sandboxed srcDoc iframes where detached `input.click()` is dropped,
+ * and `pendingFileInputs` retains the wrapper across macOS NSOpenPanel modal sheets so JSC
+ * never garbage-collects its `change` listener.
+ */
+function fileTriggerButton({ className = "btn", title, accept, multiple = false, onFiles }, ...children) {
+  const input = h("input", {
+    class: "file-overlay-input",
+    type: "file",
+    ...(accept ? { accept } : {}),
+    ...(multiple ? { multiple: true } : {}),
+  });
+  input.addEventListener("pointerdown", () => pendingFileInputs.add(input));
+  input.addEventListener("click", () => pendingFileInputs.add(input));
+  input.addEventListener("cancel", () => pendingFileInputs.delete(input));
+  input.addEventListener("change", async () => {
+    pendingFileInputs.delete(input);
+    const files = [...(input.files ?? [])];
+    input.value = "";
+    if (files.length) await onFiles(files);
+  });
+  return h(
+    "label",
+    {
+      class: `${className} file-trigger`,
+      ...(title ? { title } : {}),
+    },
+    ...children,
+    input,
+  );
+}
+
+/** Enables horizontal scrolling with a standard vertical mouse wheel inside single-row dock tracks. */
+function dockScrollRow(...children) {
+  const row = h("div", { class: "dock-scroll-row" }, ...children);
+  row.addEventListener(
+    "wheel",
+    (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && row.scrollWidth > row.clientWidth) {
+        e.preventDefault();
+        row.scrollLeft += e.deltaY;
+      }
+    },
+    { passive: false },
+  );
+  return row;
+}
+
+/** Attaches HTML5 file drag-and-drop onto an element for quick model/sprite importing. */
+function bindFileDropZone(el, onDropFiles) {
+  let depth = 0;
+  const hasFiles = (e) => e.dataTransfer?.types && [...e.dataTransfer.types].includes("Files");
+  el.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    el.classList.add("is-dragover");
+  });
+  el.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  el.addEventListener("dragleave", () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) el.classList.remove("is-dragover");
+  });
+  el.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    el.classList.remove("is-dragover");
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (files.length) await onDropFiles(files);
+  });
+}
 
 const state = {
   file: undefined, // the characters.json object, as read
@@ -125,7 +208,7 @@ const state = {
   bgMode: "soft", // soft | grid | dark
   showDialogue: false,
   previewTab: "expr", // expr | toggles | act | gaze | mouth
-  actGroup: "common",
+  actGroup: "all",
   dockOpen: true,
   castCollapsed: false,
   openPanels: { framing: true, effects: true, voice: false, tuning: false, dialogueTheme: false },
@@ -172,15 +255,11 @@ const actionIcons = {
   shy: () => svgIcon('<path d="M12 20s-6.5-4.35-8.5-8.2A4.8 4.8 0 0 1 12 6.8a4.8 4.8 0 0 1 8.5 5C18.5 15.65 12 20 12 20z"/>', 12),
 };
 
-const actionIconFor = (id) => (actionIcons[id] ?? actionIcons.nod)();
-
 const trashIcon = () =>
   svgIcon(
     '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
     13,
   );
-
-const cursorIcon = () => svgIcon('<path d="M5 3l14 9-6.5 1.5L10 20z"/>', 13);
 
 const headIcon = () =>
   svgIcon('<circle cx="12" cy="10" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/><rect x="3" y="3" width="18" height="18" rx="4"/>', 13);
@@ -208,6 +287,8 @@ const chevronLeftIcon = () => svgIcon('<polyline points="15 18 9 12 15 6"/>', 13
 const chevronRightIcon = () => svgIcon('<polyline points="9 18 15 12 9 6"/>', 13);
 const moonIcon = () => svgIcon('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 12);
 const dialogueIcon = () => svgIcon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 13);
+const gridIcon = () =>
+  svgIcon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', 12);
 
 const imageIcon = () => svgIcon('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>', 13);
 const starIcon = () => svgIcon('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>', 12);
@@ -256,7 +337,6 @@ async function read() {
   const chars = state.file?.characters ?? [];
   if (!chars.some((c) => c.name === state.selected)) state.selected = chars[0]?.name;
 }
-
 
 function hexToRgb(hex) {
   const clean = String(hex || "").replace(/^#/, "").trim();
@@ -364,18 +444,20 @@ function updateThemeCssContent(existing, theme) {
     const lines = Object.entries(vars).map(([k, v]) => `  ${k}: ${v};`);
     return `/* The look of the game: change these to restyle the text box, choices, menus and title. */\n:root {\n${lines.join("\n")}\n}\n`;
   }
-  return src.replace(/:root\s*\{([\s\S]*?)\}/, (_, body) => {
-    let nextBody = body;
-    for (const [k, v] of Object.entries(vars)) {
-      const re = new RegExp(`(${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*)([^;]+)(;)`);
-      if (re.test(nextBody)) {
-        nextBody = nextBody.replace(re, `$1${v}$3`);
-      } else {
-        nextBody = `${nextBody.replace(/\s*$/, "")}\n  ${k}: ${v};\n`;
+  return (
+    src.replace(/:root\s*\{([\s\S]*?)\}/, (_, body) => {
+      let nextBody = body;
+      for (const [k, v] of Object.entries(vars)) {
+        const re = new RegExp(`(${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*)([^;]+)(;)`);
+        if (re.test(nextBody)) {
+          nextBody = nextBody.replace(re, `$1${v}$3`);
+        } else {
+          nextBody = `${nextBody.replace(/\s*$/, "")}\n  ${k}: ${v};\n`;
+        }
       }
-    }
-    return `:root {${nextBody}}`;
-  }) + "\n";
+      return `:root {${nextBody}}`;
+    }) + "\n"
+  );
 }
 
 async function writeThemeCss(theme) {
@@ -561,12 +643,12 @@ async function addCharacter({ name: wanted, model, blob, file }) {
   host.request("ui.toast", { message: t.added(name), tone: "success" }).catch(() => {});
 }
 
-async function addStaticCharacter(files) {
+async function addStaticCharacter(files, preferredName = "") {
   const list = [...files].filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
   if (!list.length) return;
   if (!state.file) state.file = { characters: [] };
   const firstStem = list[0].name.replace(/\.[^.]+$/, "");
-  const baseName = firstStem.split(/[-_\s]+/)[0] || t.newTextCharName;
+  const baseName = preferredName || firstStem.split(/[-_\s]+/)[0] || t.newTextCharName;
   const name = uniqueName(sanitizeExprKey(baseName) || t.newTextCharName);
   const sprites = {};
   const usedKeys = new Set();
@@ -596,7 +678,10 @@ async function addStaticCharacter(files) {
 
 async function importSpritesFor(c, files) {
   const list = [...files].filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
-  if (!list.length) return;
+  if (!list.length) {
+    host.request("ui.toast", { message: t.unsupportedImportFile, tone: "warning" }).catch(() => {});
+    return;
+  }
   const live = state.file?.characters.find((x) => x.name === c.name);
   if (!live) return;
   const oldModel = live.model;
@@ -682,61 +767,88 @@ async function detachModel(c) {
   render();
 }
 
-async function compileLayeredToLivliv(file, base) {
-  host.request("ui.toast", { message: t.importingLayered(file.name), tone: "success" }).catch(() => {});
+async function compileLayeredToLivliv(file, base, { silent = false } = {}) {
+  if (!silent) {
+    host.request("ui.toast", { message: t.importingLayered(file.name), tone: "success" }).catch(() => {});
+  }
   const { importModel, packLivLiv } = await import("./vendor/livliv-player/import.js");
   const imported = await importModel(file, { name: base });
   return packLivLiv(imported);
 }
 
-function pickLocalLivliv({ mode = "add", target, allowImages = false } = {}) {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = allowImages
-    ? ".livliv,.psd,.k2d,.mbtk,.zip,.png,.webp,.jpg,.jpeg"
-    : ".livliv,.psd,.k2d,.mbtk,.zip";
-  input.multiple = allowImages;
-  input.addEventListener("change", async () => {
-    const files = [...(input.files ?? [])];
-    if (!files.length) return;
-    const livliv = files.find((f) => /\.livliv$/i.test(f.name));
-    if (livliv) {
-      const base = livliv.name.replace(/\.livliv$/i, "") || "character";
-      if (mode === "replace" && target) await replaceModel(target, { blob: livliv, file: base });
-      else await addCharacter({ name: base, blob: livliv, file: base });
-      return;
-    }
-    const layered = files.find((f) => /\.(psd|k2d|mbtk|zip)$/i.test(f.name));
-    if (layered) {
-      const base = layered.name.replace(/\.(psd|k2d|mbtk|zip)$/i, "") || "character";
-      try {
-        const packed = await compileLayeredToLivliv(layered, base);
-        if (mode === "replace" && target) await replaceModel(target, { blob: packed, file: base });
-        else await addCharacter({ name: base, blob: packed, file: base });
-      } catch (error) {
-        host.request("ui.toast", { message: t.importLayeredFailed(error?.message ?? String(error)), tone: "warning" }).catch(() => {});
-      }
-      return;
-    }
-    const imgs = files.filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
-    if (imgs.length) {
-      if (mode === "replace" && target) await importSpritesFor(target, imgs);
-      else await addStaticCharacter(imgs);
-    }
-  });
-  input.click();
-}
+/**
+ * Unified local file importer for .livliv packages, layered .psd/.k2d/.mbtk/.zip models,
+ * ZIP sprite packs (such as foxy.zip containing expression PNGs), and loose PNG/WebP/JPG sprites.
+ */
+async function handleImportedFiles(rawFiles, { mode = "add", target, allowImages = true } = {}) {
+  const files = [...(rawFiles ?? [])];
+  if (!files.length) return;
 
-function pickSpriteImages(target) {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".png,.webp,.jpg,.jpeg,image/*";
-  input.multiple = true;
-  input.addEventListener("change", async () => {
-    const files = [...(input.files ?? [])];
-    if (files.length && target) await importSpritesFor(target, files);
-  });
-  input.click();
+  const livliv = files.find((f) => /\.livliv$/i.test(f.name));
+  if (livliv) {
+    const base = livliv.name.replace(/\.livliv$/i, "") || "character";
+    let displayName = base;
+    try {
+      const meta = await readModelJson(livliv);
+      if (meta?.meta?.name || meta?.name) displayName = meta.meta?.name || meta.name;
+    } catch {}
+    if (mode === "replace" && target) await replaceModel(target, { blob: livliv, file: base });
+    else await addCharacter({ name: sanitizeExprKey(displayName) || base, blob: livliv, file: base });
+    return;
+  }
+
+  const zipFile = files.find((f) => /\.zip$/i.test(f.name));
+  if (zipFile) {
+    const base = zipFile.name.replace(/\.zip$/i, "") || "character";
+    const nestedLivliv = (await extractZipFiles(zipFile, (name) => /\.livliv$/i.test(name)).catch(() => []))[0];
+    if (nestedLivliv) {
+      await handleImportedFiles([nestedLivliv], { mode, target, allowImages });
+      return;
+    }
+    const modelJson = await readModelJson(zipFile).catch(() => undefined);
+    if (modelJson?.layers) {
+      if (mode === "replace" && target) await replaceModel(target, { blob: zipFile, file: base });
+      else await addCharacter({ name: sanitizeExprKey(modelJson.meta?.name || modelJson.name || base) || base, blob: zipFile, file: base });
+      return;
+    }
+    try {
+      const packed = await compileLayeredToLivliv(zipFile, base, { silent: true });
+      if (mode === "replace" && target) await replaceModel(target, { blob: packed, file: base });
+      else await addCharacter({ name: sanitizeExprKey(base) || "character", blob: packed, file: base });
+      return;
+    } catch (layeredError) {
+      const zipSprites = await extractZipFiles(zipFile, (name) => /\.(png|webp|jpg|jpeg)$/i.test(name)).catch(() => []);
+      if (zipSprites.length) {
+        if (mode === "replace" && target) await importSpritesFor(target, zipSprites);
+        else await addStaticCharacter(zipSprites, base);
+        return;
+      }
+      host.request("ui.toast", { message: t.importLayeredFailed(layeredError?.message ?? String(layeredError)), tone: "warning" }).catch(() => {});
+      return;
+    }
+  }
+
+  const layered = files.find((f) => /\.(psd|k2d|mbtk)$/i.test(f.name));
+  if (layered) {
+    const base = layered.name.replace(/\.(psd|k2d|mbtk)$/i, "") || "character";
+    try {
+      const packed = await compileLayeredToLivliv(layered, base);
+      if (mode === "replace" && target) await replaceModel(target, { blob: packed, file: base });
+      else await addCharacter({ name: sanitizeExprKey(base) || "character", blob: packed, file: base });
+    } catch (error) {
+      host.request("ui.toast", { message: t.importLayeredFailed(error?.message ?? String(error)), tone: "warning" }).catch(() => {});
+    }
+    return;
+  }
+
+  const imgs = files.filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
+  if (imgs.length && allowImages) {
+    if (mode === "replace" && target) await importSpritesFor(target, imgs);
+    else await addStaticCharacter(imgs);
+    return;
+  }
+
+  host.request("ui.toast", { message: t.unsupportedImportFile, tone: "warning" }).catch(() => {});
 }
 
 function voicePath(base, ext) {
@@ -748,25 +860,22 @@ function voicePath(base, ext) {
   return path;
 }
 
-function pickLocalVoice() {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".mp3,.wav,.ogg,.m4a,audio/*";
-  input.addEventListener("change", async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    const match = file.name.match(/^(.*)\.([a-z0-9]+)$/i);
-    const base = match?.[1] || "voice";
-    const ext = (match?.[2] || "mp3").toLowerCase();
-    const path = voicePath(base, ext);
-    state.ownWriteAt = Date.now();
-    await host.files.write(path, file);
-    voiceUrls.delete(path);
-    await read();
-    render();
-    host.request("ui.toast", { message: t.voiceImported(path.split("/").pop()), tone: "success" }).catch(() => {});
-  });
-  input.click();
+async function importVoiceFile(file) {
+  if (!file) return;
+  const match = file.name.match(/^(.*)\.([a-z0-9]+)$/i);
+  const base = match?.[1] || "voice";
+  const ext = (match?.[2] || "mp3").toLowerCase();
+  if (!/^(mp3|wav|ogg|m4a)$/i.test(ext)) {
+    host.request("ui.toast", { message: t.unsupportedImportFile, tone: "warning" }).catch(() => {});
+    return;
+  }
+  const path = voicePath(base, ext);
+  state.ownWriteAt = Date.now();
+  await host.files.write(path, file);
+  voiceUrls.delete(path);
+  await read();
+  render();
+  host.request("ui.toast", { message: t.voiceImported(path.split("/").pop()), tone: "success" }).catch(() => {});
 }
 
 async function removeCharacter(c) {
@@ -1045,7 +1154,10 @@ stageCanvas.addEventListener("pointermove", (event) => {
   const [x, y] = player.canvasToModel(event.offsetX, event.offsetY);
   player.touch?.("move", x, y);
 });
-for (const [evName, phase] of [["pointerup", "up"], ["pointercancel", "cancel"]]) {
+for (const [evName, phase] of [
+  ["pointerup", "up"],
+  ["pointercancel", "cancel"],
+]) {
   stageCanvas.addEventListener(evName, (event) => {
     if (activeTouchPointer !== event.pointerId) return;
     activeTouchPointer = null;
@@ -1069,7 +1181,7 @@ let pose = {
   paused: false,
 };
 let closeSnapshotMenu = null;
-
+let closeActPopover = null;
 
 function applyLook(id) {
   if (!player) return;
@@ -1093,8 +1205,17 @@ function applyCharacterFraming(c) {
   player.view.head = false;
 }
 
+function baseTuningForExtra(extra = loaded.extra) {
+  const out = { ...DEFAULT_TUNING, ...DEFAULT_EFFECTS, ...(extra?.defaultTuning ?? {}) };
+  if (extra?.legacyFaceCutout) {
+    for (const k of LEGACY_FACE_SHADER_KEYS) out[k] = 0;
+  }
+  if (extra && !extra.hasEyeShine) out.eyeShine = 0;
+  return out;
+}
+
 function sanitizeTuningForExtra(tuning, extra = loaded.extra) {
-  const out = { ...DEFAULT_TUNING, ...DEFAULT_EFFECTS, ...(tuning ?? {}) };
+  const out = { ...baseTuningForExtra(extra), ...(tuning ?? {}) };
   if (extra?.legacyFaceCutout) {
     for (const k of LEGACY_FACE_SHADER_KEYS) out[k] = 0;
   }
@@ -1215,6 +1336,8 @@ function load(c) {
 // Drawing
 
 function render() {
+  closeActPopover?.();
+  closeSnapshotMenu?.();
   const chars = state.file?.characters ?? [];
   if (!chars.length) {
     host.state("No characters configured yet", { characters: [] });
@@ -1476,10 +1599,12 @@ function detail(c) {
   const inspector = h("aside", { class: "inspector" });
   const draw = () => {
     if (state.selected !== c.name) return;
+    const prevScroll = inspector.scrollTop;
     stage.className = `stage bg-${state.bgMode}`;
     stage.style.setProperty("--who", c.color ?? COLORS[0]);
     stage.replaceChildren(...stageParts(c, draw));
     inspector.replaceChildren(...inspectorParts(c, stage, draw));
+    if (prevScroll > 0) inspector.scrollTop = prevScroll;
   };
   if (c.model && player && (loaded.model !== c.model || !loaded.info)) load(c)?.then(() => loaded.model === c.model && draw());
   draw();
@@ -1491,6 +1616,7 @@ function detail(c) {
 
 function stageParts(c, draw) {
   activeStageSprite = null;
+  closeActPopover?.();
   const iconBtn = (icon, label, active, onclick) =>
     h(
       "button",
@@ -1539,6 +1665,11 @@ function stageParts(c, draw) {
     return h("div", { class: "stage-dialogue", "aria-hidden": "true" }, box);
   };
 
+  const attachStageDrop = (vp) => {
+    bindFileDropZone(vp, (files) => handleImportedFiles(files, { mode: "replace", target: c, allowImages: true }));
+    return vp;
+  };
+
   // Static sprite mode (single or multi-expression PNG/WebP)
   if (hasSprites(c)) {
     const sprites = spritesOf(c);
@@ -1576,12 +1707,12 @@ function stageParts(c, draw) {
     );
 
     const dock = stagePreviewDock(c, null, draw, false, sprites);
-    const viewport = h("div", { class: "stage-viewport" }, wrap, toolbar, buildDialogueOverlay());
+    const viewport = attachStageDrop(h("div", { class: "stage-viewport" }, wrap, toolbar, buildDialogueOverlay()));
     return [viewport, dock].filter(Boolean);
   }
 
   if (!c.model) {
-    return [h("div", { class: "stage-viewport" }, h("div", { class: "stage-note" }, t.noModel), buildDialogueOverlay())];
+    return [attachStageDrop(h("div", { class: "stage-viewport" }, h("div", { class: "stage-note" }, t.noModel), buildDialogueOverlay()))];
   }
   if (!player) return [h("div", { class: "stage-viewport" }, h("div", { class: "stage-note" }, t.unsupported))];
   const status = loaded.error ? t.loadFailed(loaded.error) : loaded.info ? "" : t.loading;
@@ -1678,19 +1809,24 @@ function stageParts(c, draw) {
       : undefined;
 
   const dock = info ? stagePreviewDock(c, info, draw) : undefined;
-  const viewport = h(
-    "div",
-    { class: "stage-viewport" },
-    stageCanvas,
-    toolbar,
-    partsHint,
-    info ? buildDialogueOverlay() : undefined,
-    status ? h("div", { class: "stage-note" }, status) : undefined,
+  const viewport = attachStageDrop(
+    h(
+      "div",
+      { class: "stage-viewport" },
+      stageCanvas,
+      toolbar,
+      partsHint,
+      info ? buildDialogueOverlay() : undefined,
+      status ? h("div", { class: "stage-note" }, status) : undefined,
+    ),
   );
   return [viewport, dock].filter(Boolean);
 }
 
-/** Bottom floating preview dock inside the character stage: Expressions, Moves, Gaze/Doze, Mouth. */
+/**
+ * Bottom constant-height preview dock inside the character stage:
+ * Expressions, Toggles, Moves (single-row quick bar + upward floating palette), Gaze/Doze, Mouth.
+ */
 function stagePreviewDock(c, info, draw, entering = false, staticSprites = null) {
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const isStatic = Boolean(staticSprites);
@@ -1724,6 +1860,8 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
     return pill;
   }
 
+  let dockEl = null;
+
   const syncSpriteExpr = (id) => {
     pose.expr = id;
     if (isStatic) {
@@ -1742,7 +1880,24 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
     }
   };
 
+  const triggerAction = (id) => {
+    pose.lastAct = id;
+    if (pose.paused) {
+      pose.paused = false;
+      if (!isStatic) player.play();
+      draw();
+    }
+    if (isStatic) playStageSpriteAct(activeStageSprite?.anim, id, STRENGTHS[pose.strength] ?? 1);
+    else player.act(id, STRENGTHS[pose.strength] ?? 1);
+    if (dockEl) {
+      for (const btn of dockEl.querySelectorAll(".action-btn[data-act]")) {
+        btn.classList.toggle("on", btn.dataset.act === id);
+      }
+    }
+  };
+
   const buildBody = () => {
+    closeActPopover?.();
     const tab = allowedTabs.includes(state.previewTab) ? state.previewTab : allowedTabs[0];
     if (tab === "expr") {
       const exprOptions = isStatic
@@ -1753,28 +1908,51 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
               .map((k) => [k, standard[k] ?? k]),
           ]
         : [[null, t.neutral], ...info.expressions.map((e) => [e.id, standard[e.id] ?? e.label ?? e.id, e.id.startsWith("x_") ? t.custom : undefined])];
-      return choices(exprOptions, pose.expr, syncSpriteExpr, "chips");
+      const row = dockScrollRow();
+      for (const [val, label, note] of exprOptions) {
+        row.append(
+          h(
+            "button",
+            {
+              class: "chip" + (val === pose.expr ? " on" : ""),
+              type: "button",
+              "aria-pressed": String(val === pose.expr),
+              onclick: (event) => {
+                syncSpriteExpr(val);
+                for (const other of row.children) {
+                  const on = other === event.currentTarget;
+                  other.classList.toggle("on", on);
+                  other.setAttribute("aria-pressed", String(on));
+                }
+              },
+            },
+            label,
+            note ? h("span", { class: "chip-note" }, note) : undefined,
+          ),
+        );
+      }
+      return row;
     }
+
     if (tab === "toggles") {
       if (!hasToggles) {
         return h(
           "div",
           { class: "dock-empty-bar" },
-          h("span", { class: "quiet" }, t.noTogglesHint),
-          h(
-            "button",
+          h("span", { class: "quiet", title: t.noTogglesHint }, t.noTogglesHint),
+          fileTriggerButton(
             {
-              class: "btn small",
-              type: "button",
+              className: "btn small",
               title: t.importLivlivTitle,
-              onclick: () => pickLocalLivliv({ mode: "replace", target: c }),
+              multiple: true,
+              onFiles: (files) => handleImportedFiles(files, { mode: "replace", target: c, allowImages: false }),
             },
             h("span", { class: "btn-icon" }, uploadIcon()),
             h("span", {}, t.importLivliv),
           ),
         );
       }
-      const box = h("div", { class: "chips" });
+      const box = dockScrollRow();
       const refreshToggleButtons = () => {
         const active = player.toggles ?? {};
         for (const btn of box.querySelectorAll("button[data-slot]")) {
@@ -1825,6 +2003,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
       }
       return box;
     }
+
     if (tab === "act") {
       const strengthKeys = Object.keys(t.strengths);
       const strengthVal = h("span", { class: "dock-cycle-val" }, t.strengths[pose.strength] ?? t.strengths.strong);
@@ -1843,100 +2022,171 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
         h("span", { class: "dock-cycle-label" }, t.strength),
         strengthVal,
       );
-      const buttonsBox = h("div", { class: "buttons" });
-      const scrollWrap = h("div", { class: "dock-act-scroll" }, buttonsBox);
-      const renderActButtons = () => {
-        const entries =
-          state.actGroup === "all" || !ACTION_GROUPS[state.actGroup]
-            ? Object.entries(actionNames)
-            : ACTION_GROUPS[state.actGroup].filter((id) => actionNames[id]).map((id) => [id, actionNames[id]]);
-        buttonsBox.replaceChildren(
-          ...entries.map(([id, label]) =>
+
+      const makeActBtn = (id, onSelect) =>
+        h(
+          "button",
+          {
+            class: "btn action-btn" + (pose.lastAct === id ? " on" : ""),
+            type: "button",
+            "data-act": id,
+            title: `@act ${c.name} ${id}`,
+            onclick: () => {
+              triggerAction(id);
+              onSelect?.(id);
+            },
+          },
+          actionIcons[id] ? h("span", { class: "btn-icon" }, actionIcons[id]()) : undefined,
+          h("span", {}, actionNames[id] ?? id),
+        );
+
+      const customRecentBox = h("span", { style: "display:contents" });
+      const syncCustomRecent = () => {
+        if (pose.lastAct && !QUICK_ACTION_IDS.includes(pose.lastAct) && actionNames[pose.lastAct]) {
+          customRecentBox.replaceChildren(makeActBtn(pose.lastAct));
+        } else {
+          customRecentBox.replaceChildren();
+        }
+      };
+      syncCustomRecent();
+
+      const totalMoves = Object.keys(actionNames).length;
+      let popEl = null;
+      const moreBtn = h(
+        "button",
+        {
+          class: "btn dock-more-btn",
+          type: "button",
+          "aria-haspopup": "dialog",
+          "aria-expanded": "false",
+        },
+        h("span", { class: "btn-icon" }, gridIcon()),
+        h("span", {}, t.moreActions),
+        h("span", { class: "dock-more-count" }, String(totalMoves)),
+      );
+
+      const closePop = () => {
+        if (!popEl) return;
+        popEl.remove();
+        popEl = null;
+        moreBtn.classList.remove("on");
+        moreBtn.setAttribute("aria-expanded", "false");
+        document.removeEventListener("pointerdown", onOutsideDown, true);
+        document.removeEventListener("keydown", onEscKey);
+        if (closeActPopover === closePop) closeActPopover = null;
+      };
+      const onOutsideDown = (e) => {
+        if (!dockEl?.contains(e.target)) closePop();
+      };
+      const onEscKey = (e) => {
+        if (e.key === "Escape") closePop();
+      };
+
+      moreBtn.addEventListener("click", () => {
+        if (popEl) {
+          closePop();
+          return;
+        }
+        closeActPopover?.();
+        if (!dockEl) return;
+        const popGrid = h("div", { class: "dock-act-pop-grid" });
+        const renderPopGrid = () => {
+          const entries =
+            state.actGroup === "all" || !ACTION_GROUPS[state.actGroup]
+              ? Object.keys(actionNames)
+              : ACTION_GROUPS[state.actGroup].filter((id) => actionNames[id]);
+          popGrid.replaceChildren(
+            ...entries.map((id) =>
+              makeActBtn(id, () => {
+                syncCustomRecent();
+              }),
+            ),
+          );
+        };
+        const filterBar = h(
+          "div",
+          { class: "dock-filter-pills", role: "group" },
+          ...Object.entries(t.actGroups).map(([gid, glabel]) =>
             h(
               "button",
               {
-                class: "btn action-btn" + (pose.lastAct === id ? " on" : ""),
+                class: "dock-filter-pill" + (state.actGroup === gid ? " on" : ""),
                 type: "button",
-                "data-act": id,
-                title: `@act ${c.name} ${id}`,
+                "aria-pressed": String(state.actGroup === gid),
                 onclick: (event) => {
-                  pose.lastAct = id;
-                  for (const el of buttonsBox.querySelectorAll(".action-btn.on")) el.classList.remove("on");
-                  event.currentTarget.classList.add("on");
-                  if (pose.paused) {
-                    pose.paused = false;
-                    if (!isStatic) player.play();
-                    draw();
+                  if (state.actGroup === gid) return;
+                  state.actGroup = gid;
+                  for (const other of event.currentTarget.parentElement.children) {
+                    const on = other === event.currentTarget;
+                    other.classList.toggle("on", on);
+                    other.setAttribute("aria-pressed", String(on));
                   }
-                  if (isStatic) playStageSpriteAct(activeStageSprite?.anim, id, STRENGTHS[pose.strength] ?? 1);
-                  else player.act(id, STRENGTHS[pose.strength] ?? 1);
+                  renderPopGrid();
                 },
               },
-              actionIcons[id] ? h("span", { class: "btn-icon" }, actionIcons[id]()) : undefined,
-              h("span", {}, label),
+              gid === "all" ? `${glabel} ${totalMoves}` : glabel,
             ),
           ),
         );
-      };
-      const groupEntries = Object.entries(t.actGroups);
-      const filterPills = h(
-        "div",
-        { class: "dock-filter-pills", role: "group" },
-        ...groupEntries.map(([gid, glabel]) =>
-          h(
-            "button",
-            {
-              class: "dock-filter-pill" + (state.actGroup === gid ? " on" : ""),
-              type: "button",
-              "aria-pressed": String(state.actGroup === gid),
-              onclick: (event) => {
-                if (state.actGroup === gid) return;
-                state.actGroup = gid;
-                for (const other of event.currentTarget.parentElement.children) {
-                  const on = other === event.currentTarget;
-                  other.classList.toggle("on", on);
-                  other.setAttribute("aria-pressed", String(on));
-                }
-                renderActButtons();
-              },
-            },
-            gid === "all" ? `${glabel} ${Object.keys(actionNames).length}` : glabel,
-          ),
-        ),
-      );
-      renderActButtons();
-      return h(
-        "div",
-        { class: "dock-act-panel" },
-        h(
+        renderPopGrid();
+        popEl = h(
           "div",
-          { class: "dock-act-toolbar" },
-          filterPills,
-          h("span", { class: "dock-sep", "aria-hidden": "true" }),
-          strengthBtn,
-          !isStatic
-            ? h(
-                "button",
-                {
-                  class: "btn action-btn",
-                  type: "button",
-                  onclick: () => {
-                    if (pose.paused) {
-                      pose.paused = false;
-                      player.play();
-                      draw();
-                    }
-                    player.blink();
-                  },
+          { class: "dock-act-popover", role: "dialog", "aria-label": t.moreActions },
+          h(
+            "div",
+            { class: "dock-act-pop-head" },
+            filterBar,
+            h(
+              "button",
+              {
+                class: "stage-icon-btn",
+                type: "button",
+                title: t.closeActions,
+                "aria-label": t.closeActions,
+                onclick: closePop,
+              },
+              closeSmallIcon(),
+            ),
+          ),
+          popGrid,
+        );
+        dockEl.append(popEl);
+        moreBtn.classList.add("on");
+        moreBtn.setAttribute("aria-expanded", "true");
+        closeActPopover = closePop;
+        document.addEventListener("pointerdown", onOutsideDown, true);
+        document.addEventListener("keydown", onEscKey);
+      });
+
+      return dockScrollRow(
+        strengthBtn,
+        !isStatic
+          ? h(
+              "button",
+              {
+                class: "btn action-btn",
+                type: "button",
+                onclick: () => {
+                  if (pose.paused) {
+                    pose.paused = false;
+                    player.play();
+                    draw();
+                  }
+                  player.blink();
                 },
-                h("span", { class: "btn-icon" }, eyeIcon()),
-                h("span", {}, t.blink),
-              )
-            : undefined,
-        ),
-        scrollWrap,
+              },
+              h("span", { class: "btn-icon" }, eyeIcon()),
+              h("span", {}, t.blink),
+            )
+          : undefined,
+        h("span", { class: "dock-sep", "aria-hidden": "true" }),
+        ...QUICK_ACTION_IDS.filter((id) => actionNames[id]).map((id) => makeActBtn(id)),
+        customRecentBox,
+        h("span", { class: "dock-sep", "aria-hidden": "true" }),
+        moreBtn,
       );
     }
+
     if (tab === "gaze") {
       const look = choices(
         Object.entries(t.lookAt),
@@ -1963,9 +2213,10 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
         h("span", { class: "btn-icon" }, moonIcon()),
         h("span", {}, t.doze),
       );
-      return h("div", { class: "dock-line" }, look, h("span", { class: "dock-sep", "aria-hidden": "true" }), dozeBtn);
+      return dockScrollRow(look, h("span", { class: "dock-sep", "aria-hidden": "true" }), dozeBtn);
     }
-    const line = h("div", { class: "dock-line" });
+
+    const line = dockScrollRow();
     const clearPlaying = () => {
       for (const el of line.querySelectorAll(".voice-btn.playing")) el.classList.remove("playing");
     };
@@ -2038,7 +2289,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
     return line;
   };
 
-  const dockBody = h("div", { class: "dock-body" }, h("div", { class: "dock-pane" }, buildBody()));
+  const dockBody = h("div", { class: "dock-body" });
   const tabEntries = allowedTabs.map((k) => [k, t.dockTabs[k]]);
   const tabCountFor = (key) => {
     if (key === "toggles" && hasToggles) return info.toggles.length;
@@ -2090,6 +2341,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
           onclick: () => {
             if (closing) return;
             closing = true;
+            closeActPopover?.();
             dock.classList.remove("is-entering");
             dock.classList.add("is-closing");
             const finish = () => {
@@ -2105,6 +2357,8 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
     ),
     dockBody,
   );
+  dockEl = dock;
+  dockBody.replaceChildren(h("div", { class: "dock-pane" }, buildBody()));
   return dock;
 }
 
@@ -2493,7 +2747,7 @@ function modelCard(c, draw) {
     );
   }
 
-  return h(
+  const card = h(
     "section",
     { class: "section" },
     h("div", { class: "section-head" }, h("h2", { class: "section-title" }, t.sectionModel), badge),
@@ -2503,9 +2757,13 @@ function modelCard(c, draw) {
       "div",
       { class: "model-actions" },
       isStatic
-        ? h(
-            "button",
-            { class: "btn", type: "button", onclick: () => pickSpriteImages(c) },
+        ? fileTriggerButton(
+            {
+              className: "btn",
+              accept: IMAGE_ACCEPT,
+              multiple: true,
+              onFiles: (files) => importSpritesFor(c, files),
+            },
             h("span", { class: "btn-icon" }, imageIcon()),
             h("span", {}, t.addSprites),
           )
@@ -2522,20 +2780,23 @@ function modelCard(c, draw) {
             h("span", { class: "btn-icon" }, swapIcon()),
             h("span", {}, t.switchToLivliv),
           )
-        : h(
-            "button",
-            { class: "btn", type: "button", onclick: () => pickSpriteImages(c) },
+        : fileTriggerButton(
+            {
+              className: "btn",
+              accept: IMAGE_ACCEPT,
+              multiple: true,
+              onFiles: (files) => importSpritesFor(c, files),
+            },
             h("span", { class: "btn-icon" }, imageIcon()),
             h("span", {}, t.importSprites),
           ),
       !isStatic
-        ? h(
-            "button",
+        ? fileTriggerButton(
             {
-              class: "btn",
-              type: "button",
+              className: "btn",
               title: t.importLivlivTitle,
-              onclick: () => pickLocalLivliv({ mode: "replace", target: c }),
+              multiple: true,
+              onFiles: (files) => handleImportedFiles(files, { mode: "replace", target: c, allowImages: true }),
             },
             h("span", { class: "btn-icon" }, uploadIcon()),
             h("span", {}, t.importLivliv),
@@ -2551,6 +2812,9 @@ function modelCard(c, draw) {
     ),
     isStatic && spriteEntries.length <= 2 ? h("div", { class: "quiet" }, t.spriteHint) : undefined,
   );
+
+  bindFileDropZone(card, (files) => handleImportedFiles(files, { mode: "replace", target: c, allowImages: true }));
+  return card;
 }
 
 /** Buttons of which one is chosen at a time: [[value, label, note]]. */
@@ -2602,7 +2866,7 @@ function sliderRow({ label, min, max, step, value, format, onInput, onChange }) 
     el: h(
       "label",
       { class: "slider-row" },
-      h("span", { class: "slider-label" }, label),
+      h("span", { class: "slider-label", title: label }, label),
       input,
       readout,
     ),
@@ -2618,6 +2882,7 @@ function buildEditorCards(c, info, savedNote, stage) {
   let timer;
   let noteTimer;
   const extra = loaded.model === c.model ? loaded.extra : undefined;
+  const baseTuning = baseTuningForExtra(extra);
   const draft = {
     persona: c.persona ?? "",
     color: c.color ?? COLORS[0],
@@ -2654,8 +2919,9 @@ function buildEditorCards(c, info, savedNote, stage) {
     const out = {};
     for (const k of ALL_TUNING_KEYS) {
       if (obj[k] === undefined) continue;
-      const v = Math.round((Number(obj[k]) || 0) * 10) / 10;
-      if (Math.abs(v - 1) > 0.001) out[k] = v;
+      const v = Math.round((Number(obj[k]) || 0) * 100) / 100;
+      const defVal = Math.round((Number(baseTuning[k] ?? 1) || 0) * 100) / 100;
+      if (Math.abs(v - defVal) > 0.005) out[k] = Math.round(v * 10) / 10;
     }
     for (const k of EFFECT_KEYS) {
       if (obj[k] === undefined) continue;
@@ -2663,7 +2929,9 @@ function buildEditorCards(c, info, savedNote, stage) {
       if (extra && !extra.hasEyeShine && k === "eyeShine") continue;
       const raw = Number(obj[k]) || 0;
       const v = k === "eyeShine" ? (raw > 0 ? 1 : 0) : Math.round(raw * 10) / 10;
-      if (v > 0.001) out[k] = v;
+      const defRaw = Number(baseTuning[k] ?? 0) || 0;
+      const defVal = k === "eyeShine" ? (defRaw > 0 ? 1 : 0) : Math.round(defRaw * 10) / 10;
+      if (Math.abs(v - defVal) > 0.005) out[k] = v;
     }
     return Object.keys(out).length ? out : undefined;
   };
@@ -2935,7 +3203,7 @@ function buildEditorCards(c, info, savedNote, stage) {
   }
 
   if (isLiveReady) {
-    // Card: LivLiv 0.7 Motion & Shader Effects (filters out 4.3-only face shaders on legacy 4.1 cutout models)
+    // Card: LivLiv 0.7 Motion & Shader Effects (unlocks 3D face shaders on 4.3 hole-face models like Nana)
     const isLegacyFace = Boolean(extra?.legacyFaceCutout);
     const canEyeShine = Boolean(extra?.hasEyeShine);
     const activeEffectSliders = (isLegacyFace ? UNIVERSAL_EFFECT_SLIDERS : EFFECT_SLIDER_KEYS).filter(
@@ -2961,7 +3229,8 @@ function buildEditorCards(c, info, savedNote, stage) {
           (k === "fullBodyWave" && !info.fullBody) ||
           (isLegacyFace && LEGACY_FACE_SHADER_KEYS.includes(k)) ||
           (k === "eyeShine" && !canEyeShine);
-        const nextVal = value > 0 && blocked ? 0 : value;
+        const recVal = k === "shading" && (baseTuning.shading ?? 0) > 0 ? baseTuning.shading : value;
+        const nextVal = value > 0 ? (blocked ? 0 : recVal) : 0;
         draft.tuning[k] = nextVal;
         patch[k] = nextVal;
       }
@@ -3055,7 +3324,7 @@ function buildEditorCards(c, info, savedNote, stage) {
         min: 0,
         max: 2,
         step: 0.1,
-        value: draft.tuning[key] ?? 1,
+        value: draft.tuning[key] ?? baseTuning[key] ?? 1,
         format: (v) => `${Math.round(v * 100)}%`,
         onInput: (v) => {
           draft.tuning[key] = v;
@@ -3073,9 +3342,14 @@ function buildEditorCards(c, info, savedNote, stage) {
         class: "sub-reset-btn",
         type: "button",
         onclick: () => {
-          Object.assign(draft.tuning, DEFAULT_TUNING);
-          for (const [, ctrl] of tuningCtrls) ctrl.setValue(1);
-          player.setTuning(DEFAULT_TUNING);
+          const patch = {};
+          for (const k of ALL_TUNING_KEYS) {
+            const defVal = baseTuning[k] ?? 1;
+            draft.tuning[k] = defVal;
+            patch[k] = defVal;
+            tuningCtrls.get(k)?.setValue(defVal);
+          }
+          player.setTuning(patch);
           save(true);
         },
       },
@@ -3232,9 +3506,13 @@ function buildEditorCards(c, info, savedNote, stage) {
       "div",
       { class: "voice-actions" },
       testVoiceBtn,
-      h(
-        "button",
-        { class: "btn", type: "button", onclick: () => pickLocalVoice() },
+      fileTriggerButton(
+        {
+          className: "btn",
+          accept: AUDIO_ACCEPT,
+          multiple: false,
+          onFiles: (files) => importVoiceFile(files[0]),
+        },
         h("span", { class: "btn-icon" }, uploadIcon()),
         h("span", {}, t.importVoice),
       ),
@@ -3274,46 +3552,45 @@ async function openGallery({ mode = "add", target } = {}) {
     dialog.removeAttribute("open");
     dialog.remove();
   };
-  if (isAdd) {
-    dialog.append(
+  dialog.append(
+    h(
+      "div",
+      { class: "add-char-bar" },
+      h("span", { class: "add-char-bar-title" }, t.galleryPresetTitle),
       h(
         "div",
-        { class: "add-char-bar" },
-        h("span", { class: "add-char-bar-title" }, t.galleryPresetTitle),
-        h(
-          "div",
-          { class: "add-char-bar-actions" },
-          h(
-            "button",
-            {
-              class: "add-bar-btn",
-              type: "button",
-              title: t.importAssetDesc,
-              onclick: () => {
-                closeDialog();
-                pickLocalLivliv({ mode: "add", allowImages: true });
-              },
+        { class: "add-char-bar-actions" },
+        fileTriggerButton(
+          {
+            className: "add-bar-btn",
+            title: t.importAssetDesc,
+            multiple: true,
+            onFiles: async (files) => {
+              closeDialog();
+              await handleImportedFiles(files, { mode, target, allowImages: true });
             },
-            uploadIcon(),
-            h("span", {}, t.importAsset),
-          ),
-          h(
-            "button",
-            {
-              class: "add-bar-btn",
-              type: "button",
-              title: t.addTextCharDesc,
-              onclick: () => {
-                closeDialog();
-                addCharacter({ name: t.newTextCharName });
-              },
-            },
-            h("span", {}, `+ ${t.addTextChar}`),
-          ),
+          },
+          uploadIcon(),
+          h("span", {}, t.importAsset),
         ),
+        isAdd
+          ? h(
+              "button",
+              {
+                class: "add-bar-btn",
+                type: "button",
+                title: t.addTextCharDesc,
+                onclick: () => {
+                  closeDialog();
+                  addCharacter({ name: t.newTextCharName });
+                },
+              },
+              h("span", {}, `+ ${t.addTextChar}`),
+            )
+          : undefined,
       ),
-    );
-  }
+    ),
+  );
   const grid = h(
     "omg-grid",
     { min: "120", gap: "3" },

@@ -1,30 +1,38 @@
 /* The Characters panel: fixed 3-pane workspace (list | stage | inspector).
    Each column fills the viewport cleanly so scrolling the inspector never
-   leaves blank space beneath the stage or character list. */
+   leaves blank space beneath the stage or character list, and flex items inside
+   scrollable panes never shrink or clip their text content. */
 html,
 body {
   margin: 0;
   padding: 0;
-  height: 100vh;
+  height: 100%;
   max-width: 100%;
   overflow: hidden;
   background: var(--color-surface);
+}
+
+#app {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .panel {
   display: grid;
   width: 100%;
   max-width: 100%;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
   box-sizing: border-box;
-  grid-template-columns: 204px minmax(0, 1fr) minmax(296px, 356px);
+  grid-template-columns: 204px minmax(0, 1fr) minmax(300px, 360px);
+  grid-template-rows: minmax(0, 1fr);
   grid-template-areas: "list stage inspector";
   align-items: stretch;
   transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .panel.cast-collapsed {
-  grid-template-columns: 60px minmax(0, 1fr) minmax(296px, 356px);
+  grid-template-columns: 60px minmax(0, 1fr) minmax(300px, 360px);
 }
 .cast-list {
   grid-area: list;
@@ -34,6 +42,34 @@ body {
 }
 .inspector {
   grid-area: inspector;
+}
+
+/* Native in-DOM file input overlay so macOS WKWebView & sandboxed iframes always
+   receive a direct user-gesture hit on a connected <input type="file">. */
+.file-trigger {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+}
+.file-trigger > :not(.file-overlay-input) {
+  pointer-events: none;
+}
+.file-overlay-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 0;
+  cursor: pointer;
+}
+.file-trigger:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
 }
 
 /* The list ---------------------------------------------------------------- */
@@ -47,8 +83,13 @@ body {
   min-height: 0;
   padding: var(--space-3) var(--space-2);
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   border-right: 1px solid var(--color-border);
   box-sizing: border-box;
+}
+.cast-list > * {
+  flex-shrink: 0;
 }
 .cast-head {
   display: flex;
@@ -279,6 +320,7 @@ body {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
+  box-sizing: border-box;
   transition: background var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast);
 }
 .add-bar-btn:hover {
@@ -355,7 +397,7 @@ body {
 /* The stage (Pure Preview) -------------------------------------------------- */
 
 .stage {
-  height: calc(100vh - 2 * var(--space-3));
+  height: calc(100% - 2 * var(--space-3));
   min-width: 0;
   min-height: 0;
   margin: var(--space-3);
@@ -372,7 +414,12 @@ body {
   overflow: hidden;
   border: 1px solid var(--color-border);
   background: var(--color-stage);
-  transition: background var(--duration-fast), border-color var(--duration-fast);
+  transition: background var(--duration-fast), border-color var(--duration-fast), box-shadow var(--duration-fast);
+}
+.stage-viewport.is-dragover,
+.section.is-dragover {
+  border-color: var(--omg-accent, var(--color-accent));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--omg-accent, var(--color-accent)) 45%, transparent);
 }
 .stage.bg-soft .stage-viewport {
   background:
@@ -664,14 +711,15 @@ body {
   color: rgba(255, 255, 255, 0.56);
 }
 
-/* Dedicated preview dock bar below the stage viewport (never overlaps dialogue or sprite) */
+/* Constant-height preview dock bar below the stage viewport (never resizes across tabs) */
 .stage-dock {
+  position: relative;
   flex: none;
   width: 100%;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 14px 10px;
+  padding: 8px 14px 9px;
   border-radius: 13px;
   background: color-mix(in srgb, var(--color-stage) 58%, var(--color-surface));
   border: 1px solid var(--color-border);
@@ -754,6 +802,7 @@ body {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   cursor: pointer;
+  white-space: nowrap;
   transition: background 180ms ease, color 180ms ease, box-shadow 180ms ease;
 }
 .dock-tab:hover {
@@ -779,24 +828,24 @@ body {
   align-items: center;
   justify-content: center;
   min-width: 0;
-  min-height: 32px;
-  padding: 1px 0;
+  height: 32px;
   overflow: hidden;
 }
 .dock-pane {
   width: 100%;
+  height: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .dock-pane.is-entering {
-  animation: dockTabIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dockTabIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes dockTabIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -823,52 +872,102 @@ body {
     transform: translateY(0) scale(1);
   }
 }
-.dock-line {
+
+/* Single-line horizontal scroll track inside .dock-body so height never changes */
+.dock-scroll-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-}
-.dock-act-panel {
-  width: 100%;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-.dock-act-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 5px;
   max-width: 100%;
+  min-width: 0;
+  height: 30px;
+  margin: 0 auto;
+  padding: 0 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
-.dock-act-scroll {
-  width: 100%;
-  max-height: 64px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: thin;
-  padding: 1px 0;
+.dock-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+.dock-scroll-row > * {
+  flex: none;
+}
+
+.dock-empty-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 4px;
+}
+.dock-empty-bar .quiet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Floating upward All-Moves palette anchored above .stage-dock (zero dock resize) */
+.dock-act-popover {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  z-index: 8;
+  width: min(560px, calc(100% - 4px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  border: 1px solid color-mix(in srgb, var(--color-border) 85%, transparent);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+  box-sizing: border-box;
+  animation: dockPopIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes dockPopIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+.dock-act-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .dock-filter-pills {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-wrap: nowrap;
   gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 2px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-text) 5%, transparent);
 }
+.dock-filter-pills::-webkit-scrollbar {
+  display: none;
+}
 .dock-filter-pill {
+  flex: none;
   height: 22px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -888,37 +987,40 @@ body {
   font-weight: var(--weight-medium);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
 }
-.dock-empty-bar {
+.dock-act-pop-grid {
   display: flex;
-  align-items: center;
-  justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 2px 6px;
-  text-align: center;
-}
-.stage-dock .chips {
-  flex-wrap: wrap;
-  justify-content: center;
-  min-width: 0;
-  max-width: 100%;
   gap: 5px;
+  max-height: 184px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 1px 0;
 }
-.stage-dock .buttons {
-  flex-wrap: wrap;
-  justify-content: center;
-  min-width: 0;
-  max-width: 100%;
-  gap: 5px;
-}
+
 .stage-dock .action-btn {
   height: 26px;
   padding: 0 8px;
 }
-.stage-dock .action-btn.on {
+.stage-dock .action-btn.on,
+.dock-more-btn.on {
   color: var(--omg-accent, var(--color-accent));
   background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 12%, var(--color-surface));
   border-color: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 38%, transparent);
+}
+.dock-more-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-weight: var(--weight-medium);
+}
+.dock-more-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 14%, transparent);
+  color: var(--omg-accent, var(--color-accent));
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
 }
 .dock-sep {
   flex: none;
@@ -929,6 +1031,7 @@ body {
 }
 .dock-cycle-btn {
   flex: none;
+  height: 26px;
   gap: 4px;
   padding: 0 9px;
   border-radius: 999px;
@@ -944,6 +1047,7 @@ body {
 }
 .dock-toggle {
   flex: none;
+  height: 26px;
   border-radius: 999px;
   padding: 0 10px;
 }
@@ -1037,18 +1141,25 @@ body {
   height: 100%;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-3);
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-3) var(--space-5);
   border-left: 1px solid var(--color-border);
   box-sizing: border-box;
+}
+.inspector > * {
+  flex-shrink: 0;
 }
 
 .section,
 .section-details {
+  flex: none;
   display: flex;
   flex-direction: column;
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-stage) 58%, var(--color-surface));
   border: 1px solid var(--color-border);
+  box-sizing: border-box;
 }
 .section {
   gap: var(--space-3);
@@ -1069,23 +1180,27 @@ body {
   color: var(--color-text-tertiary);
 }
 
-.section-details {
-  overflow: hidden;
-}
+/* Never put overflow:hidden on .section-details inside a flex column (in CSS Flexbox
+   overflow:hidden sets min-height:0 and allows cards to collapse and clip text). */
 .section-details-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
+  border-radius: 11px;
   cursor: pointer;
   user-select: none;
   list-style: none;
+}
+.section-details[open] > .section-details-head {
+  border-radius: 11px 11px 0 0;
 }
 .section-details-head::-webkit-details-marker {
   display: none;
 }
 .section-details-head::after {
   content: "";
+  flex: none;
   width: 6px;
   height: 6px;
   border-right: 1.5px solid var(--color-text-tertiary);
@@ -1093,7 +1208,7 @@ body {
   transform: rotate(45deg);
   transition: transform var(--duration-fast);
 }
-.section-details[open] .section-details-head::after {
+.section-details[open] > .section-details-head::after {
   transform: rotate(-135deg) translate(-1px, -1px);
 }
 .section-details-head:hover {
@@ -1430,7 +1545,7 @@ body {
 /* Compact range sliders & voice settings */
 .slider-row {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr) 40px;
+  grid-template-columns: 82px minmax(0, 1fr) 40px;
   align-items: center;
   gap: 8px;
   min-height: 22px;
@@ -1439,6 +1554,8 @@ body {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .slider-input {
   width: 100%;
@@ -1504,6 +1621,7 @@ body {
 }
 .quiet {
   font-size: var(--text-xs);
+  line-height: 1.5;
   color: var(--color-text-tertiary);
 }
 
@@ -1525,6 +1643,7 @@ body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill, 999px);
   cursor: pointer;
+  box-sizing: border-box;
   transition: background var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast), transform var(--duration-fast);
 }
 .chip:hover {
@@ -1544,7 +1663,7 @@ body {
 
 .segmented {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
   padding: 3px;
   border-radius: 9px;
@@ -1552,7 +1671,7 @@ body {
   border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
 }
 .seg-btn {
-  height: 24px;
+  height: 22px;
   padding: 0 9px;
   border: 0;
   border-radius: 6px;
@@ -1589,6 +1708,7 @@ body {
   border-radius: 7px;
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
   cursor: pointer;
+  box-sizing: border-box;
   transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
 }
 .btn:hover {
@@ -1621,6 +1741,7 @@ body {
 
 /* Footer danger action */
 .inspector-foot {
+  flex: none;
   margin-top: auto;
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border);
@@ -1667,6 +1788,7 @@ body {
   .stage-dock,
   .stage-dock-pill,
   .dock-pane,
+  .dock-act-popover,
   .stage-dialogue,
   .stage-sprite-anim {
     animation: none;
@@ -1748,7 +1870,8 @@ body {
 /* Narrowest: one column. */
 @media (max-width: 600px) {
   html,
-  body {
+  body,
+  #app {
     height: auto;
     overflow-y: auto;
   }

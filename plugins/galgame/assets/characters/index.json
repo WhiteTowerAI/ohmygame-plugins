@@ -2,6 +2,11 @@
   "credit": "角色：LivLiv（livliv.ai）",
   "characters": [
     {
+      "id": "d03ft",
+      "name": "Nana",
+      "fullBody": false
+    },
+    {
       "id": "k01",
       "name": "Sena",
       "fullBody": false
@@ -14,6 +19,16 @@
     {
       "id": "v05",
       "name": "Lilith",
+      "fullBody": false
+    },
+    {
+      "id": "v06",
+      "name": "Usa",
+      "fullBody": false
+    },
+    {
+      "id": "v01",
+      "name": "Aster",
       "fullBody": false
     },
     {
@@ -39,6 +54,16 @@
     {
       "id": "v07",
       "name": "Stella",
+      "fullBody": false
+    },
+    {
+      "id": "w01",
+      "name": "Max",
+      "fullBody": false
+    },
+    {
+      "id": "q03",
+      "name": "Kotaro",
       "fullBody": false
     },
     {
