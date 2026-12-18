@@ -1,26 +1,15 @@
-name: Set up
-description: Checks out OhMyGame (whose manifest checks the index uses) and installs both projects.
+name: Set up OhMyGame
+description: Checks out OhMyGame at OHMYGAME_V3_REF, whose plugin checks index v3 uses, into app/ and installs its dependencies.
 runs:
   using: composite
   steps:
     - uses: actions/checkout@v4
       with:
         repository: WhiteTowerAI/ohmygame
-        ref: ${{ env.OHMYGAME_REF }}
+        ref: ${{ env.OHMYGAME_V3_REF }}
         path: app
     - uses: oven-sh/setup-bun@v2
-      with:
-        bun-version-file: app/package.json
-    - uses: actions/setup-node@v4
-      with:
-        node-version: 24
-        cache: npm
-    # Skip app lifecycle scripts, then install the binary used by GIF composition tests.
+    # Skip the app's lifecycle scripts: the checks only need its sources and dependencies.
     - shell: bash
       working-directory: app
       run: bun install --frozen-lockfile --ignore-scripts
-    - shell: bash
-      working-directory: app
-      run: npm rebuild ffmpeg-static
-    - shell: bash
-      run: npm ci

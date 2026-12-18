@@ -1,31 +1,30 @@
 name: Index v3
 
-# The index the current app reads (src/v3/builder.ts), beside v2. It reads the
-# same topic and shares the mirror and the signing key; each index lists only
-# what its app can install.
+# Builds the signed v3 plugin index OhMyGame reads (src/builder.ts) from public
+# GitHub repositories tagged `ohmygame-plugin`, mirroring verified `.tar.gz`
+# archives and icons to R2. Frozen v1 and v2 indexes on R2 are left untouched.
 
 on:
   schedule:
-    # Off v2's minutes, and off the hour and half hour, when GitHub delays or drops the most scheduled runs.
+    # Off the hour and half hour, when GitHub delays or drops the most scheduled runs.
     - cron: "2,32 * * * *"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: index-v3
-  cancel-in-progress: false
-
-env:
-  OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'dev' }}
-
 jobs:
   index:
     runs-on: ubuntu-latest
+    concurrency:
+      group: index-v3
+      cancel-in-progress: false
+    env:
+      OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'main' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-v3
+      - uses: ./.github/actions/setup
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -40,7 +39,7 @@ jobs:
             archives-v3
           key: index-v3-cache-${{ github.run_id }}
           restore-keys: index-v3-cache-
-      - run: npx tsx src/v3/build.ts --app app-v3 --out out-v3 --cache cache-v3.json --images images-v3 --archives archives-v3 --mirror "$PLUGIN_MIRROR_URL"
+      - run: npx tsx src/build.ts --app app --out out-v3 --cache cache-v3.json --images images-v3 --archives archives-v3 --mirror "$PLUGIN_MIRROR_URL"
         env:
           # Only for reading public repositories and releases, at the higher rate limit.
           GITHUB_TOKEN: ${{ github.token }}
@@ -79,9 +78,8 @@ jobs:
           esac
           endpoint="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
           latest=$(node -p 'require("./out-v3/index.json").latest')
-          # As v2 does: archives and icons first, cached for good (their names carry their hashes), then the
-          # index, then the pointer, so no index names a file that isn't there. Nothing is deleted, and nothing
-          # of v2's is touched: v3's archives end in .tar.gz, v2's in .zip.
+          # Upload archives and icons first (immutable, content-hashed), then the content-addressed index,
+          # then the pointer, so clients never read a pointer before its target exists. Nothing is deleted.
           if [ -d archives-v3/packages ]; then
             aws s3 sync archives-v3/packages "s3://$R2_BUCKET/$R2_PLUGIN_INDEX_PREFIX/packages" \
               --endpoint-url "$endpoint" --size-only --content-type application/gzip \

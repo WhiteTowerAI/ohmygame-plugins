@@ -8,16 +8,18 @@ on:
 permissions:
   contents: read
 
-env:
-  OHMYGAME_REF: ${{ vars.OHMYGAME_REF || 'dev' }}
-  OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'dev' }}
-
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'main' }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/setup-v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: npm run typecheck
       - run: npm test

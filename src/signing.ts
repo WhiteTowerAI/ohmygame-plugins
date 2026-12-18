@@ -1,5 +1,5 @@
-// The market's signed record of one release, as the app reads it
-// (`src/daemon/plugin-releases.ts` in OhMyGame): it vouches for the id,
+// The market's signed record of one release, as the app checks it
+// (`packages/engine/src/plugins/market.ts` in OhMyGame): it vouches for the id,
 // version and archive digest, so any copy of the archive, from the mirror,
 // GitHub or a proxy, is checked the same way.
 
@@ -15,7 +15,7 @@ export interface SignedRelease {
   signature: string;
 }
 
-/** The bytes a release's signature covers; the app's `releaseMessage`. */
+/** The bytes a release's signature covers; the app's signed message format. */
 export function releaseMessage(release: Pick<SignedRelease, "id" | "version" | "sha256">): Buffer {
   return Buffer.from(`ohmygame-plugin-release:1\n${release.id}\n${release.version}\n${release.sha256}`);
 }
@@ -39,5 +39,5 @@ export function signRelease(key: SigningKey, release: Omit<SignedRelease, "key" 
 
 /** Where the mirror keeps an archive, below its base: named by version and digest, so it never changes. */
 export function mirrorPath(id: string, version: string, sha256: string): string {
-  return `packages/${id}/${version}-${sha256}.zip`;
+  return `packages/${id}/${version}-${sha256}.tar.gz`;
 }

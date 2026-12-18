@@ -1,26 +1,39 @@
-// Packs a plugin folder as a release archive: a ZIP of the files `npm pack`
-// would publish (the app's own `publishedFiles`), at the top of the archive,
-// written by the zip library the app uses.
+// Packs an official plugin (the app's plugins/<name>, named in its
+// plugins/market.json) for its GitHub release, as `omg plugin
+// publish` packs one: a .tar.gz with the plugin's files (hidden ones and
+// node_modules aside) under a `<name>/` folder. It is judged as the index will
+// judge the release, so none is released that the index would refuse.
+//
+//   tsx src/pack.ts <folder> <out.tar.gz> [--app DIR]
 
-import { lstat } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import * as tar from "tar";
+import { judgeArchive, loadAppChecks, MANIFEST, type AppChecks } from "./checks.ts";
 
-export async function packRelease(appRoot: string, folder: string): Promise<{ archive: Buffer; files: string[] }> {
-  const { publishedFiles } = await import(pathToFileURL(path.resolve(appRoot, "src/daemon/plugin-pack.ts")).href);
-  const files: string[] = await publishedFiles(folder);
-  const yazl = createRequire(path.resolve(appRoot, "package.json"))("yazl");
-  const zip = new yazl.ZipFile();
-  // A fixed date, so packing the same files gives the same archive.
-  for (const file of files) {
-    const at = path.join(folder, ...file.split("/"));
-    // The app keeps a file executable when its entry says so, as npm's tarballs did.
-    const executable = ((await lstat(at)).mode & 0o111) !== 0;
-    zip.addFile(at, file, { mtime: new Date(Date.UTC(2026, 0, 1)), mode: executable ? 0o100755 : 0o100644 });
-  }
-  zip.end();
+/** The plugin in `folder`, packed. */
+export async function packPlugin(folder: string): Promise<Buffer> {
+  const name = path.basename(path.resolve(folder));
   const chunks: Buffer[] = [];
-  for await (const chunk of zip.outputStream as AsyncIterable<Buffer>) chunks.push(chunk);
-  return { archive: Buffer.concat(chunks), files };
+  const stream = tar.c({ gzip: true, portable: true, mtime: new Date(0), cwd: path.dirname(path.resolve(folder)), filter: (file) => !file.split("/").some((part) => part.startsWith(".") || part === "node_modules") }, [name]);
+  for await (const chunk of stream as AsyncIterable<Buffer>) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+/** Packs and judges an official plugin; throws, saying why, when the index would refuse it. */
+export async function packOfficial(app: AppChecks, folder: string): Promise<{ archive: Buffer; name: string; version: string }> {
+  const manifest = JSON.parse(await readFile(path.join(folder, MANIFEST), "utf8")) as { name?: string; version?: string };
+  const name = path.basename(path.resolve(folder));
+  if (manifest.name !== name) throw new Error(`${folder}: its ${MANIFEST} names ${manifest.name}; an official plugin's folder has its name`);
+  const archive = await packPlugin(folder);
+  const verdict = await judgeArchive(app, archive, { owner: "WhiteTowerAI", version: String(manifest.version), name }, async () => {});
+  if (!verdict.plugin) throw new Error(`${folder} wouldn't be listed: ${verdict.rejected?.join("; ")}`);
+  return { archive, name, version: String(manifest.version) };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const [folder, out, flag, app = "app"] = process.argv.slice(2);
+  if (!folder || !out || (flag !== undefined && flag !== "--app")) throw new Error("Usage: tsx src/pack.ts <folder> <out.tar.gz> [--app DIR]");
+  const { archive } = await packOfficial(await loadAppChecks(app), folder);
+  await writeFile(out, archive);
 }

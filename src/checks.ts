@@ -1,329 +1,228 @@
-// The checks one release must pass to enter the index. Its archive is
-// unpacked by the app's own code under the app's limits, as installing it
-// would (`app/`, a checkout of WhiteTowerAI/ohmygame), into a private
-// temporary folder, and checked there by the app's package check, so the
-// index accepts what the app would install. Its icon and screenshots are
-// checked as the app checks them and handed back by their contents' hash, for
-// the index to keep beside it. Nothing from a package is run.
+// The checks one release must pass to enter index v3. Plugins are folders with
+// an `omg-plugin.json`, released as a .tar.gz. The archive is listed first and
+// refused if it holds anything but files and folders, or unpacks too large;
+// then it is unpacked into a private temporary folder and checked with the
+// app's own code (`app/`, a checkout of WhiteTowerAI/ohmygame): its manifest,
+// and the files the manifest names. Nothing from a package is run.
 
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import * as tar from "tar";
 import { publisherIssue } from "./github.ts";
-const LOCALES = ["en", "zh-CN"] as const;
-/** What model providers make, in the app's order (`PROVIDER_KINDS` in OhMyGame's `src/shared/plugins.ts`). */
-const PROVIDER_KINDS = ["language", "image", "video", "audio", "3d"] as const;
 
-/** What the package's contents say, which never changes for one archive. */
-export interface Verdict {
-  plugin?: {
-    id: string;
-    /** By locale. */
-    displayName: Record<string, string>;
-    description: Record<string, string>;
-    longDescription?: Record<string, string>;
-    categories?: string[];
-    /** Words to find it by, each by locale. */
-    keywords?: Record<string, string>[];
-    /** The titles of the model providers and agents it adds, each by locale, which search reads. */
-    names?: Record<string, string>[];
-    /** What its model providers make: `language` for chat, and each kind of media. */
-    providerKinds?: string[];
-    /** Project types it suits. */
-    appliesTo?: string[];
-    beta?: true;
-    /** The plugin API it needs, its manifest's `engines["ohmygame-api"]`. */
-    api?: string;
-    /** Its icon and screenshots, by their path beside the index: `assets/<sha256>.<ext>`. */
-    icon?: string;
-    screenshots?: { path: string; caption?: Record<string, string> }[];
-    /** What it asks to be allowed, as the app's consent lists it. */
-    grants: string[];
-    /** How many of each contribution it adds, Skills included. */
-    adds: Record<string, number>;
-  };
-  /** Why it can't be installed; absent when it can. */
-  rejected?: string[];
-}
+export const MANIFEST = "omg-plugin.json";
+/** At most this many files and folders in an archive, as many as a Skill may hold. */
+const MAX_ENTRIES = 5000;
 
-/** What the index says about one release. */
-export interface IndexedVersion extends Verdict {
-  /** `owner/repo`, as GitHub spells it. */
-  repository: string;
-  tag: string;
-  commit: string;
+/** Text people read: English, or language → text with "en" (the app's `Words`). */
+export type Words = string | Record<string, string>;
+
+/** What the app reads from a manifest that the index passes on. */
+export interface Manifest {
+  name: string;
   version: string;
-  publishedAt?: string;
-  /** The market's signed record, for a version that can be installed. */
-  release?: import("./signing.ts").SignedRelease;
-  /** The same archive on GitHub, for a release that attaches it. */
-  github?: string;
+  /** The oldest OhMyGame it runs on; an older app leaves the version out. */
+  minAppVersion?: string;
+  displayName?: Words;
+  description: Words;
+  about?: Words;
+  homepage?: string;
+  categories?: string[];
+  icon?: string;
+  secrets: Record<string, { title?: Words; about: Words; hosts: string[] }>;
+  uses?: string[];
+  programs: Record<string, unknown>;
+  pages?: { id: string; place: string; file: string; title?: Words }[];
+  templates?: string;
+  skills?: string;
+  agents?: { id: string }[];
+  try?: Words[];
+  entries?: string;
 }
 
-interface AppEntry {
-  manifest: {
-    id: string;
-    version: string;
-    displayName: string;
-    description: string;
-    longDescription?: string;
-    categories?: string[];
-    keywords?: string[];
-    appliesTo?: string[];
-    beta?: boolean;
-    icon?: string;
-    screenshots?: { path: string; caption?: string }[];
-    contributes?: Record<string, unknown>;
-    engines?: Record<string, unknown>;
-  };
-  strings: unknown;
-  skills: unknown[];
+/** What the index says about one plugin, as the app's `IndexedPlugin`. */
+export interface IndexedPlugin {
+  /** `<publisher>/<name>`: the owner, lowercased, and `ohmygame` for WhiteTowerAI's. */
+  id: string;
+  name: string;
+  minAppVersion?: string;
+  displayName?: Words;
+  description: Words;
+  about?: Words;
+  homepage?: string;
+  categories?: string[];
+  /** Its icon, beside the index: `assets/<sha256>.<ext>`. */
+  icon?: string;
+  secrets?: Manifest["secrets"];
+  uses?: string[];
+  programs?: string[];
+  pages?: { id: string; place: string; title?: Words }[];
+  templates?: { name: string; title: Words }[];
+  skills?: string[];
+  agents?: string[];
+  try?: Words[];
+  /** Whether it has code that runs on the person's computer. */
+  code: boolean;
 }
 
-/** The app code the checks use. */
+/** The app code the checks use (`packages/engine/src/plugins/` in OhMyGame). */
 export interface AppChecks {
-  indexPluginPackage(root: string): Promise<{ ok: true; entry: AppEntry } | { ok: false; issues: { path: string; message: string }[] }>;
-  localizePluginString(entry: AppEntry, value: string, locale: string): string;
-  /** Why an app with plugin API `hostApi` (this checkout's by default) can't run it; `update-app` when it needs a newer one. */
-  pluginApiIssue(manifest: unknown, hostApi?: string): { message: string; fix?: string } | undefined;
-  capabilityGrants(manifest: AppEntry["manifest"]): string[];
-  /** Throws for an icon the app wouldn't show: not a PNG, WebP or static SVG of the type its name says. */
-  validateIcon(bytes: Buffer, mediaType: string): Promise<unknown>;
-  /** A PNG, JPEG or WebP's type, which a screenshot must be. */
-  sniffImage(bytes: Buffer): string | undefined;
-  iconMediaTypes: Record<string, string>;
-  /** The categories the app knows. */
+  readManifest(folder: string): Promise<Manifest>;
+  folderProblems(root: string, manifest: Manifest): Promise<{ problems: string[] }>;
+  indexedPlugin(root: string, manifest: Manifest, id: string, icon?: string): Promise<IndexedPlugin>;
   categories: readonly string[];
-  archiveMaxBytes: number;
-  archiveMaxEntries: number;
-  /** The app's ZIP extraction, which installing a release uses. */
-  extractArchive(archive: string, destination: string, options: {
-    maxEntries: number;
-    maxBytes: number;
-    include?: (relative: string) => boolean;
-    error: (reason: string) => Error;
-  }): Promise<void>;
+  iconTypes: Record<string, string>;
+  maxIconBytes: number;
+  maxArchiveBytes: number;
   /** Which app code judged: its commit, so a verdict is redone when the checks change. */
   version: string;
 }
 
 /** Loads the checks from an OhMyGame checkout. */
 export async function loadAppChecks(appRoot: string): Promise<AppChecks> {
-  const load = (file: string) => import(pathToFileURL(path.resolve(appRoot, file)).href);
-  const [manifest, plugins, index, projectPlugins, icons, iconTypes, images, archives] = await Promise.all([
-    load("src/shared/plugin-manifest.ts"),
-    load("src/shared/plugins.ts"),
-    load("src/daemon/plugin-index.ts"),
-    load("src/daemon/project-plugins.ts"),
-    load("src/daemon/plugin-icons.ts"),
-    load("src/shared/plugin-icons.ts"),
-    load("src/daemon/image-format.ts"),
-    load("src/daemon/archive-extraction.ts"),
-  ]);
-  const commit = await promisify(execFile)("git", ["-C", appRoot, "rev-parse", "HEAD"])
-    .then(({ stdout }) => stdout.trim())
-    .catch(() => undefined);
+  const load = (relative: string) => import(pathToFileURL(path.resolve(appRoot, "packages/engine/src", relative)).href);
+  const [manifestMod, check, market] = await Promise.all([load("plugins/manifest.ts"), load("plugins/check.ts"), load("plugins/market.ts")]);
+  const commit = await promisify(execFile)("git", ["-C", appRoot, "rev-parse", "HEAD"]).then(({ stdout }) => stdout.trim());
+  let indexedPlugin: AppChecks["indexedPlugin"];
+  if (typeof check.indexedPlugin === "function") {
+    indexedPlugin = check.indexedPlugin;
+  } else {
+    // compat: remove once OHMYGAME_V3_REF (main) includes check.ts's indexedPlugin() export (post beta.6.1).
+    const [templatesMod, skillsMod] = await Promise.all([load("project/templates.ts"), load("skills/library.ts")]);
+    indexedPlugin = async (root, manifest, id, icon) => {
+      const categories = manifest.categories?.filter((item) => manifestMod.CATEGORIES.includes(item));
+      const pages = manifest.pages?.map(({ id: pageId, place, title }) => ({ id: pageId, place, ...(title ? { title } : {}) }));
+      const templates = ((await templatesMod.templatesOf(root, manifest)) as { name: string; title: Words }[]).map(({ name, title }) => ({ name, title }));
+      const skills = skillsMod.skillsOf(root, manifest.skills) as string[];
+      const agents = manifest.agents?.map((agent) => agent.id);
+      return {
+        id,
+        name: manifest.name,
+        ...(manifest.minAppVersion ? { minAppVersion: manifest.minAppVersion } : {}),
+        ...(manifest.displayName ? { displayName: manifest.displayName } : {}),
+        description: manifest.description,
+        ...(manifest.about ? { about: manifest.about } : {}),
+        ...(manifest.homepage ? { homepage: manifest.homepage } : {}),
+        ...(categories?.length ? { categories } : {}),
+        ...(icon ? { icon } : {}),
+        ...(Object.keys(manifest.secrets).length ? { secrets: manifest.secrets } : {}),
+        ...(manifest.uses?.length ? { uses: manifest.uses } : {}),
+        ...(Object.keys(manifest.programs).length ? { programs: Object.keys(manifest.programs) } : {}),
+        ...(pages?.length ? { pages } : {}),
+        ...(templates.length ? { templates } : {}),
+        ...(skills.length ? { skills } : {}),
+        ...(agents?.length ? { agents } : {}),
+        ...(manifest.try?.length ? { try: manifest.try } : {}),
+        code: Boolean(manifest.entries),
+      };
+    };
+  }
   return {
-    indexPluginPackage: index.indexPluginPackage,
-    localizePluginString: index.localizePluginString,
-    pluginApiIssue: manifest.pluginApiIssue,
-    capabilityGrants: projectPlugins.capabilityGrants,
-    validateIcon: icons.validatePluginIconImage,
-    sniffImage: images.sniffImageType,
-    iconMediaTypes: iconTypes.PLUGIN_ICON_MEDIA_TYPES,
-    categories: manifest.PLUGIN_CATEGORIES,
-    archiveMaxBytes: plugins.PLUGIN_ARCHIVE_MAX_BYTES,
-    archiveMaxEntries: plugins.PLUGIN_ARCHIVE_MAX_ENTRIES,
-    extractArchive: archives.extractArchive,
-    // Without a commit no verdict is reused.
-    version: commit ?? `unknown-${Date.now()}`,
+    readManifest: manifestMod.readManifest,
+    folderProblems: check.folderProblems,
+    indexedPlugin,
+    categories: manifestMod.CATEGORIES,
+    iconTypes: manifestMod.ICON_TYPES,
+    maxIconBytes: manifestMod.MAX_ICON_BYTES,
+    maxArchiveBytes: market.MAX_ARCHIVE_BYTES,
+    version: commit,
   };
 }
 
-/** Where the index keeps an image: named by its contents, so it never changes. */
-export function imagePath(bytes: Buffer, extension: string): string {
-  return `assets/${createHash("sha256").update(bytes).digest("hex")}.${extension}`;
+/** What one archive's contents say, which never changes for it. */
+export interface Verdict {
+  plugin?: IndexedPlugin;
+  /** Why it can't be installed; absent when it can. */
+  rejected?: string[];
 }
 
-/** Keeps an image the index lists, by its path from `imagePath`. */
-export type SaveImage = (path: string, bytes: Buffer) => Promise<void>;
+/** Keeps an image beside the index under the given name. */
+export type SaveImage = (file: string, bytes: Buffer) => Promise<void>;
 
-const SCREENSHOT_EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+/** The publisher a repository's owner releases as: `ohmygame` is OhMyGame's own, on WhiteTowerAI. */
+export const publisherOf = (owner: string) => (owner.toLowerCase() === "whitetowerai" ? "ohmygame" : owner.toLowerCase());
 
-/** An archive the app couldn't install, and why. */
-export class ArchiveError extends Error {}
-
-/**
- * Unpacks a release's archive into `folder` as the app's `installRelease`
- * does, and returns the package's folder: the top of the archive, or the one
- * folder it was zipped with. A manifest folder anywhere else is refused.
- */
-export async function unpackArchive(app: AppChecks, archive: string, folder: string): Promise<string> {
-  let wrapped = false;
-  await app.extractArchive(archive, folder, {
-    maxEntries: app.archiveMaxEntries,
-    maxBytes: app.archiveMaxBytes,
-    include: (relative) => {
-      const parts = relative.split("/").filter(Boolean);
-      parts.forEach((part, index) => {
-        if (part !== ".ohmygame-plugin" || index === 0) return;
-        if (index === 1 && !parts[0]!.startsWith(".")) {
-          wrapped = true;
-          return;
-        }
-        throw new ArchiveError(`has a manifest folder outside its package: ${relative}`);
-      });
-      return true;
-    },
-    error: (reason) => new ArchiveError(`is unusable (${reason})`),
-  });
-  const items = await readdir(folder);
-  const root = items.length === 1 && !items[0]!.startsWith(".") && (await stat(path.join(folder, items[0]!))).isDirectory()
-    ? path.join(folder, items[0]!)
-    : folder;
-  if (wrapped && root === folder) throw new ArchiveError("has a manifest folder outside its package");
-  return root;
-}
-
-/** What a release says it is: who publishes it, its version, and, in a repository of several, its name. */
-export interface Expected {
-  owner: string;
-  version: string;
-  name?: string;
-}
-
-/**
- * Checks one release's archive with the app's package check, and that the
- * package agrees with its release. Its icon and screenshots go to `save`.
- */
-export async function judgeArchive(app: AppChecks, bytes: Buffer, expected: Expected, save: SaveImage = async () => {}): Promise<Verdict> {
-  const folder = await mkdtemp(path.join(tmpdir(), "ohmygame-plugin-check-"));
+/** Why an archive's entries can't be unpacked as installing would, if they can't. */
+async function listingIssue(archive: string, maxBytes: number): Promise<string | undefined> {
+  let issue: string | undefined;
+  let entries = 0;
+  let bytes = 0;
   try {
-    const archive = path.join(folder, "archive.zip");
-    await writeFile(archive, bytes, { mode: 0o600 });
-    const staging = path.join(folder, "package");
-    await mkdir(staging, { mode: 0o700 });
-    let root: string;
-    try {
-      root = await unpackArchive(app, archive, staging);
-    } catch (error) {
-      // A file system call failing here (no space, too many files) is this runner's, not the archive's.
-      if ((error as NodeJS.ErrnoException).syscall) throw error;
-      // Anything else unpacking it throws, such as corrupt compressed data, comes from the archive too.
-      return { rejected: [error instanceof ArchiveError ? `the archive ${error.message}` : `the archive can't be unpacked: ${(error as Error).message}`] };
-    }
-    return await judgePackage(app, root, expected, save);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-}
-
-/** Checks an unpacked package; see `judgeArchive`. */
-export async function judgePackage(app: AppChecks, root: string, expected: Expected, save: SaveImage = async () => {}): Promise<Verdict> {
-  const read = (file: string) => readFile(path.join(root, ...file.split("/"))).catch(() => undefined);
-  const rejected: string[] = [];
-  let scripts: Record<string, unknown> = {};
-  try {
-    const pkg = await read("package.json");
-    scripts = pkg ? (JSON.parse(pkg.toString("utf8")).scripts ?? {}) : {};
-  } catch {
-    rejected.push("package.json is not JSON");
-  }
-  // The app never runs them, so a package that needs them wouldn't work.
-  for (const script of ["preinstall", "install", "postinstall"])
-    if (scripts[script]) rejected.push(`has a ${script} script, which the app never runs`);
-
-  let result: Awaited<ReturnType<AppChecks["indexPluginPackage"]>>;
-  // Whatever goes wrong from here on comes from the package's own files.
-  try {
-    result = await app.indexPluginPackage(root);
+    await tar.t({
+      file: archive,
+      strict: true,
+      onReadEntry: (entry) => {
+        entries++;
+        bytes += entry.size ?? 0;
+        const parts = entry.path.split("/");
+        if (entry.type !== "File" && entry.type !== "Directory" && entry.type !== "OldFile") issue ??= `${entry.path} is a ${entry.type}; a plugin holds only files and folders`;
+        else if (path.isAbsolute(entry.path) || parts.includes("..")) issue ??= `${entry.path} reaches outside the plugin`;
+        entry.resume();
+      },
+    });
   } catch (error) {
-    return { rejected: [...rejected, `the package can't be checked: ${(error as Error).message}`] };
+    return `the archive isn't a .tar.gz that unpacks: ${(error as Error).message}`;
   }
-  if (!result.ok) return { rejected: [...rejected, ...result.issues.map((issue) => `${issue.path || "package"} ${issue.message}`)] };
-  const { entry } = result;
-  const manifest = entry.manifest;
-  const publisher = publisherIssue(expected.owner, manifest.id);
-  if (publisher) rejected.push(publisher);
-  if (expected.name !== undefined && manifest.id.split("/")[1] !== expected.name)
-    rejected.push(`the tag names ${expected.name}, plugin.json ${manifest.id}`);
-  if (manifest.version !== expected.version) rejected.push(`plugin.json says version ${manifest.version}, the tag ${expected.version}`);
-  const apiIssue = app.pluginApiIssue(manifest);
-  if (apiIssue) rejected.push(apiIssue.message);
-  if (rejected.length) return { rejected };
-  const text = (value: string) => Object.fromEntries(LOCALES.map((locale) => [locale, app.localizePluginString(entry, value, locale)]));
-  const displayName = text(manifest.displayName);
-  const description = text(manifest.description);
-  // A `%key%` must name a string the locale file itself holds, not, say, `%toString%`.
-  for (const [field, values] of Object.entries({ displayName, description }))
-    for (const [locale, value] of Object.entries(values))
-      if (typeof value !== "string" || !value.trim()) rejected.push(`${field} isn't text in ${locale}`);
-  if (rejected.length) return { rejected };
-  // Optional text is left out in a locale it isn't text in.
-  const optional = (value: string | undefined) => {
-    const values = value === undefined ? {} : Object.fromEntries(Object.entries(text(value)).filter(([, item]) => typeof item === "string" && item.trim()));
-    return Object.keys(values).length ? values : undefined;
-  };
-  // The package check found both in the package; one the app wouldn't show is left out.
-  const kept = async (file: string, valid: (bytes: Buffer) => Promise<string | undefined>) => {
-    const bytes = await read(file.slice(2));
-    const extension = bytes && await valid(bytes);
-    if (!bytes || !extension) return undefined;
-    const at = imagePath(bytes, extension);
-    await save(at, bytes);
-    return at;
-  };
-  const icon = manifest.icon && await kept(manifest.icon, async (bytes) => {
-    const extension = manifest.icon!.slice(manifest.icon!.lastIndexOf(".") + 1).toLowerCase();
-    const mediaType = app.iconMediaTypes[extension];
-    return mediaType && await app.validateIcon(bytes, mediaType).then(() => extension, () => undefined);
-  });
-  const screenshots = [];
-  for (const shot of manifest.screenshots ?? []) {
-    const at = await kept(shot.path, async (bytes) => SCREENSHOT_EXTENSIONS[app.sniffImage(bytes) ?? ""]);
-    const caption = optional(shot.caption);
-    if (at) screenshots.push({ path: at, ...(caption ? { caption } : {}) });
+  if (entries > MAX_ENTRIES) return `the archive holds more than ${MAX_ENTRIES} files and folders`;
+  if (bytes > maxBytes) return `the archive unpacks to more than ${Math.round(maxBytes / 1024 / 1024)} MB`;
+  return issue;
+}
+
+/**
+ * Judges a release's archive. `owner` is the repository's owner; `name` is the
+ * plugin a `<name>@<version>` tag names, in a repository that holds several.
+ */
+export async function judgeArchive(app: AppChecks, bytes: Buffer, release: { owner: string; version: string; name?: string }, save: SaveImage): Promise<Verdict> {
+  const work = await mkdtemp(path.join(tmpdir(), "ohmygame-index-v3-"));
+  try {
+    const archive = path.join(work, "plugin.tar.gz");
+    await writeFile(archive, bytes);
+    const issue = await listingIssue(archive, app.maxArchiveBytes);
+    if (issue) return { rejected: [issue] };
+    const out = path.join(work, "out");
+    await mkdir(out);
+    await pipeline(Readable.from(bytes), tar.x({ cwd: out, strict: true }));
+    // As the app unpacks: the manifest at the top, or in the one folder there.
+    const top = await readdir(out, { withFileTypes: true });
+    const root = existsSync(path.join(out, MANIFEST)) ? out : top.length === 1 && top[0]!.isDirectory() && existsSync(path.join(out, top[0]!.name, MANIFEST)) ? path.join(out, top[0]!.name) : undefined;
+    if (!root) return { rejected: [`no ${MANIFEST} at the top of the archive`] };
+    let manifest: Manifest;
+    try {
+      manifest = await app.readManifest(root);
+    } catch (error) {
+      return { rejected: [(error as Error).message] };
+    }
+    const rejected: string[] = [];
+    const id = `${publisherOf(release.owner)}/${manifest.name}`;
+    const publisher = publisherIssue(release.owner, id);
+    if (publisher) rejected.push(publisher);
+    if (release.name !== undefined && release.name !== manifest.name) rejected.push(`the tag names ${release.name}, and its ${MANIFEST} ${manifest.name}`);
+    if (manifest.version !== release.version) rejected.push(`the tag says version ${release.version}, and its ${MANIFEST} ${manifest.version}`);
+    rejected.push(...(await app.folderProblems(root, manifest)).problems);
+    if (rejected.length) return { rejected };
+    const icon = manifest.icon ? await keepIcon(app, path.join(root, manifest.icon), save) : undefined;
+    const plugin = await app.indexedPlugin(root, manifest, id, icon);
+    return { plugin };
+  } finally {
+    await rm(work, { recursive: true, force: true });
   }
-  const longDescription = optional(manifest.longDescription);
-  // An app older than plugin API 2.5.0 leaves keywords out of the manifest it reads.
-  const keywords = (manifest.keywords ?? []).map(optional).filter((value) => value !== undefined);
-  const titles = (list: unknown) => (Array.isArray(list) ? list : []).flatMap((item) =>
-    item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string" ? [(item as { title: string }).title] : []);
-  const names = [...titles(manifest.contributes?.providers), ...titles(manifest.contributes?.agents)]
-    .map(optional).filter((value) => value !== undefined).slice(0, 100);
-  // Read off what each provider implements, so a listing can't claim what it doesn't make.
-  // An app older than plugin API 2.5.0 leaves `media` out of the manifest it reads.
-  const providers = (Array.isArray(manifest.contributes?.providers) ? manifest.contributes.providers : []) as { api?: unknown; media?: Record<string, unknown> }[];
-  const providerKinds = PROVIDER_KINDS.filter((kind) => providers.some((provider) =>
-    kind === "language" ? typeof provider?.api === "string" : Boolean(provider?.media?.[kind])));
-  // The app reads at most 64 characters of it; the package check already held it to a version range.
-  const api = manifest.engines?.["ohmygame-api"];
-  return {
-    plugin: {
-      id: manifest.id,
-      displayName,
-      description,
-      ...(longDescription ? { longDescription } : {}),
-      ...(manifest.categories?.length ? { categories: manifest.categories } : {}),
-      ...(keywords.length ? { keywords } : {}),
-      ...(names.length ? { names } : {}),
-      ...(providerKinds.length ? { providerKinds } : {}),
-      ...(manifest.appliesTo?.length ? { appliesTo: manifest.appliesTo } : {}),
-      ...(manifest.beta ? { beta: true as const } : {}),
-      ...(typeof api === "string" && api.length <= 64 ? { api } : {}),
-      ...(icon ? { icon } : {}),
-      ...(screenshots.length ? { screenshots } : {}),
-      grants: app.capabilityGrants(manifest),
-      adds: Object.fromEntries(
-        Object.entries(manifest.contributes ?? {})
-          .filter(([, value]) => Array.isArray(value))
-          .map(([key, value]) => [key, (value as unknown[]).length])
-          .concat(entry.skills.length ? [["skills", entry.skills.length]] : []),
-      ),
-    },
-  };
+}
+
+/** An icon of a type the app shows, kept by its contents' hash; undefined for one it wouldn't show. */
+async function keepIcon(app: AppChecks, file: string, save: SaveImage): Promise<string | undefined> {
+  const extension = path.extname(file).toLowerCase();
+  if (!app.iconTypes[extension]) return undefined;
+  const bytes = await readFile(file).catch(() => undefined);
+  if (!bytes || bytes.length > app.maxIconBytes) return undefined;
+  const name = `${createHash("sha256").update(bytes).digest("hex")}${extension}`;
+  await save(name, bytes);
+  return `assets/${name}`;
 }

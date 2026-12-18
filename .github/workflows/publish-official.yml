@@ -1,24 +1,16 @@
 name: Publish official plugins
 
-# Releases each official plugin whose version has no GitHub release yet. They
-# live in the app repository (WhiteTowerAI/ohmygame at OHMYGAME_V3_REF, checked
-# out as app-v3/): its plugins/market.json names them, beside the plugins it
-# ships. Each is tagged `<folder>@<version>` on this repository's commit, with
-# the plugin packed as `<folder>-<version>.tar.gz` (src/v3/pack.ts), judged as
-# index v3 will judge it. Index v3 lists, mirrors and signs it on its next run
-# as `ohmygame/<folder>`. Old-app plugins here are tagged `<folder>-v<version>`,
-# which only index v2 reads, so versions start at 0.1.0 whatever those reached.
+# Releases each official market plugin whose version has no GitHub release yet.
+# Their sources live in WhiteTowerAI/ohmygame (at OHMYGAME_V3_REF, checked out
+# as app/) and are listed in app/plugins/market.json. Each is tagged
+# `<folder>@<version>` with `<folder>-<version>.tar.gz` (src/pack.ts), judged
+# as Index v3 will judge it. When any new release is created, Index v3 runs
+# immediately so it goes live without waiting for the next scheduled run.
 
 on:
   schedule:
     - cron: "25 * * * *"
   workflow_dispatch:
-
-permissions:
-  contents: write
-
-env:
-  OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'dev' }}
 
 concurrency:
   group: publish-official
@@ -27,25 +19,33 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      released: ${{ steps.release.outputs.released }}
+    env:
+      OHMYGAME_V3_REF: ${{ vars.OHMYGAME_V3_REF || 'main' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-v3
+      - uses: ./.github/actions/setup
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Release what's new
+      - id: release
+        name: Release what's new
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # One that fails doesn't hold back the others.
           failed=()
-          app=$(git -C app-v3 rev-parse HEAD)
-          [ -f app-v3/plugins/market.json ] || { echo "The app names no official plugins"; exit 0; }
-          for folder in $(node -p "require('./app-v3/plugins/market.json').join(' ')"); do
-            dir="app-v3/plugins/${folder}/"
+          released=false
+          app=$(git -C app rev-parse HEAD)
+          [ -f app/plugins/market.json ] || { echo "The app names no official plugins"; echo "released=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          for folder in $(node -p "require('./app/plugins/market.json').join(' ')"); do
+            dir="app/plugins/${folder}/"
             version=$(node -p "require('./${dir}omg-plugin.json').version")
             tag="${folder}@${version}"
             if gh release view "$tag" >/dev/null 2>&1; then
@@ -53,14 +53,25 @@ jobs:
               continue
             fi
             archive="$RUNNER_TEMP/${folder}-${version}.tar.gz"
-            if ! (npx tsx src/v3/pack.ts "$dir" "$archive" --app app-v3 \
+            if npx tsx src/pack.ts "$dir" "$archive" --app app \
               && gh release create "$tag" "$archive" --target "$GITHUB_SHA" --latest=false \
-                --title "ohmygame/${folder} ${version}" --notes "ohmygame/${folder} ${version}, from WhiteTowerAI/ohmygame@${app}"); then
+                --title "ohmygame/${folder} ${version}" --notes "ohmygame/${folder} ${version}, from WhiteTowerAI/ohmygame@${app}"; then
+              released=true
+            else
               echo "::error::$tag wasn't released"
               failed+=("$tag")
             fi
           done
+          echo "released=${released}" >> "$GITHUB_OUTPUT"
           if [ ${#failed[@]} -gt 0 ]; then
             echo "Not released: ${failed[*]}"
             exit 1
           fi
+
+  index:
+    needs: publish
+    if: always() && needs.publish.outputs.released == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/index-v3.yml
+    secrets: inherit

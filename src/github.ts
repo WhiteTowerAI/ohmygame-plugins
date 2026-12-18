@@ -32,68 +32,26 @@ export interface FoundRelease {
 /** What the index reads from GitHub. Each throws when GitHub can't answer. */
 export interface GitHubApi {
   repositories(topic: string): Promise<FoundRepository[]>;
-  /** Its newest releases, at most 100. */
+  /** Its releases, paginated newest first up to MAX_RELEASE_PAGES pages (100 per page). */
   releases(owner: string, repo: string): Promise<FoundRelease[]>;
   /** The commit a tag points to. */
   commit(owner: string, repo: string, tag: string): Promise<string>;
-  /** The newest published release of the app in `owner/repo`, and the plugin API it carries. */
-  releasedApi(owner: string, repo: string): Promise<ReleasedApi>;
 }
-
-/** The plugin API the newest released app carries, which a version must not need more than to be listed. */
-export interface ReleasedApi {
-  tag: string;
-  api: string;
-}
-
-const APP_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-/** Where the app declares its plugin API (OhMyGame's `src/shared/plugin-manifest.ts`). */
-const HOST_API_FILE = "src/shared/plugin-manifest.ts";
-const HOST_API = /export const PLUGIN_HOST_API_VERSION(?:\s*:\s*string)?\s*=\s*["'`]((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))["'`]/;
 
 const VERSION = "(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";
 const ROOT_TAG = new RegExp(`^v(${VERSION})$`);
-const NAMED_TAG = new RegExp(`^([a-z0-9]+(?:-[a-z0-9]+)*)-v(${VERSION})$`);
-const V3_NAMED_TAG = new RegExp(`^([a-z0-9]+(?:-[a-z0-9]+)*)@(${VERSION})$`);
+const NAMED_TAG = new RegExp(`^([a-z0-9]+(?:-[a-z0-9]+)*)@(${VERSION})$`);
 
 /**
- * A release tag the index reads: `v<version>` for a repository that is one
- * plugin, or `<name>-v<version>` for plugin `<name>` in a repository of
- * several, which must attach its package.
+ * A release tag index v3 reads: `v<version>` for a repository that is one
+ * plugin, or `<name>@<version>` in a repository of several. Legacy v2 tags
+ * (`<name>-v<version>`) never match, so frozen v2 releases stay untouched.
  */
 export function parseTag(tag: string): { version: string; name?: string } | undefined {
   const root = ROOT_TAG.exec(tag);
   if (root) return { version: root[1]! };
   const named = NAMED_TAG.exec(tag);
   return named ? { name: named[1]!, version: named[2]! } : undefined;
-}
-
-/**
- * A release tag index v3 reads: `v<version>` for a repository that is one
- * plugin, or `<name>@<version>` in a repository of several. Old-app plugins in
- * those are tagged `<name>-v<version>`, which this never reads and `parseTag`
- * (index v2) always does, so each index sees only its own app's releases.
- */
-export function parseV3Tag(tag: string): { version: string; name?: string } | undefined {
-  const root = ROOT_TAG.exec(tag);
-  if (root) return { version: root[1]! };
-  const named = V3_NAMED_TAG.exec(tag);
-  return named ? { name: named[1]!, version: named[2]! } : undefined;
-}
-
-/** Where a release's package comes from: its one `.zip` asset, else the tag's source. */
-export type ReleaseArchive =
-  | { kind: "asset"; id: number; url: string; size: number }
-  | { kind: "source"; url: string };
-
-export function releaseArchive(repository: FoundRepository, release: FoundRelease, commit: string): ReleaseArchive | { issue: string } {
-  const zips = release.assets.filter((asset) => asset.name.toLowerCase().endsWith(".zip"));
-  if (zips.length > 1) return { issue: `release ${release.tag} has more than one .zip asset` };
-  const [zip] = zips;
-  if (zip) return { kind: "asset", id: zip.id, url: zip.url, size: zip.size };
-  // A repository of several plugins has no one folder its source could be.
-  if (parseTag(release.tag)?.name) return { issue: `release ${release.tag} has no .zip asset` };
-  return { kind: "source", url: `https://codeload.github.com/${repository.owner}/${repository.repo}/zip/${commit}` };
 }
 
 /**
@@ -112,6 +70,9 @@ export function publisherIssue(owner: string, id: string): string | undefined {
 const API = "https://api.github.com";
 const AVATAR = /^https:\/\/avatars\.githubusercontent\.com\/u\/[0-9]{1,12}(?:\?v=[0-9]{1,4})?$/;
 const SAFE_NAME = /^[A-Za-z0-9_.-]+$/;
+const RELEASES_PER_PAGE = 100;
+/** Cap per-repository release pagination so multi-plugin repos scale without letting one repo exhaust API quota. */
+const MAX_RELEASE_PAGES = 10;
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -157,39 +118,31 @@ export function githubApi(fetch: Fetch, token = process.env.GITHUB_TOKEN): GitHu
       return found;
     },
     async releases(owner, repo) {
-      // Only the newest page, so one repository can't spend the run's API budget.
-      const items: any[] = await get(`${API}/repos/${owner}/${repo}/releases?per_page=100`);
-      return items.map((item): FoundRelease => ({
-        id: Number(item.id),
-        tag: String(item.tag_name ?? ""),
-        draft: item.draft === true,
-        ...(typeof item.published_at === "string" ? { publishedAt: item.published_at } : {}),
-        assets: (Array.isArray(item.assets) ? item.assets : []).map((asset: any) => ({
-          id: Number(asset.id),
-          name: String(asset.name ?? ""),
-          size: Number(asset.size),
-          url: String(asset.browser_download_url ?? ""),
-        })),
-      }));
+      const found: FoundRelease[] = [];
+      for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
+        const items: any[] = await get(`${API}/repos/${owner}/${repo}/releases?per_page=${RELEASES_PER_PAGE}&page=${page}`);
+        for (const item of items) {
+          found.push({
+            id: Number(item.id),
+            tag: String(item.tag_name ?? ""),
+            draft: item.draft === true,
+            ...(typeof item.published_at === "string" ? { publishedAt: item.published_at } : {}),
+            assets: (Array.isArray(item.assets) ? item.assets : []).map((asset: any) => ({
+              id: Number(asset.id),
+              name: String(asset.name ?? ""),
+              size: Number(asset.size),
+              url: String(asset.browser_download_url ?? ""),
+            })),
+          });
+        }
+        if (items.length < RELEASES_PER_PAGE) break;
+      }
+      return found;
     },
     async commit(owner, repo, tag) {
       const data = await get(`${API}/repos/${owner}/${repo}/commits/${encodeURIComponent(tag)}`);
       if (typeof data.sha !== "string" || !/^[0-9a-f]{40}$/.test(data.sha)) throw new Error(`${owner}/${repo} ${tag} has no commit`);
       return data.sha;
-    },
-    async releasedApi(owner, repo) {
-      // Published releases only: a draft hasn't reached anyone, and the app's updater offers prereleases too.
-      const items: any[] = await get(`${API}/repos/${owner}/${repo}/releases?per_page=100`);
-      const newest = items
-        .filter((item) => item.draft !== true && typeof item.tag_name === "string" && APP_TAG.test(item.tag_name) && typeof item.published_at === "string")
-        .sort((a, b) => b.published_at.localeCompare(a.published_at))[0];
-      if (!newest) throw new Error(`${owner}/${repo} has no published release`);
-      const file = await get(`${API}/repos/${owner}/${repo}/contents/${HOST_API_FILE}?ref=${encodeURIComponent(newest.tag_name)}`);
-      const text = typeof file.content === "string" ? Buffer.from(file.content, "base64").toString("utf8") : "";
-      const api = HOST_API.exec(text)?.[1];
-      // Not guessed: without it, a version the released app can't install would be listed.
-      if (!api) throw new Error(`${owner}/${repo} ${newest.tag_name} doesn't declare PLUGIN_HOST_API_VERSION in ${HOST_API_FILE}`);
-      return { tag: newest.tag_name, api };
     },
   };
 }
