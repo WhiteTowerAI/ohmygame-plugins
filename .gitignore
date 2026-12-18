@@ -2,12 +2,8 @@ node_modules/
 /app
 /out
 /images
+/archives
 cache.json
-/plugins/feishu/dist/
-/plugins/computer-use/dist/
-/plugins/game-tests/dist/
-/.runtime/
-/app-v3
 /out-v3
 /images-v3
 /archives-v3

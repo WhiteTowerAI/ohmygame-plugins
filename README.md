@@ -1,299 +1,93 @@
 # ohmygame-plugins
 
-Builds the index of [OhMyGame](https://github.com/WhiteTowerAI/ohmygame)
-plugins released on GitHub, mirrors and signs each release, and releases
-OhMyGame's official plugins. The app reads the index to list plugins and checks
-every download against its signed record.
+Builds the signed v3 index of [OhMyGame](https://github.com/WhiteTowerAI/ohmygame)
+plugins released on GitHub, mirrors their verified `.tar.gz` archives to R2, and
+publishes OhMyGame's official market plugins (`ohmygame/*`). The app reads the
+index to populate **Plugins › Discover** and verifies every download against its
+signed record.
 
-## Two indexes while the app changes over
+## How official plugins are organized
 
-OhMyGame is moving from the Electron app to the engine-first app (the
-`dev` branch of the app repository). Until the old app is retired, this
-repository builds two indexes from the same topic, mirror and signing key:
+Official plugins live in [`WhiteTowerAI/ohmygame`](https://github.com/WhiteTowerAI/ohmygame)
+under `plugins/`, split into two tiers:
 
-| | v2 | v3 |
-| --- | --- | --- |
-| App | the Electron app | the current app (`packages/engine/src/plugins/market.ts`) |
-| Plugin | `.ohmygame-plugin/plugin.json`, released as a `.zip` | `omg-plugin.json`, released as a `.tar.gz` |
-| Official plugins | [`plugins/`](plugins), tags from 0.x/1.x | the app's `plugins/` named in `plugins/market.json`, tags from 2.0.0 |
-| Built by | [`src/index-builder.ts`](src/index-builder.ts), `index.yml` | [`src/v3/builder.ts`](src/v3/builder.ts), `index-v3.yml` |
-| Checks | the old app's code at `OHMYGAME_REF` | the current app's `plugins/check.ts` at `OHMYGAME_V3_REF` |
-| Served at | `plugins/v2/index.json` | `plugins/v3/index.json` |
+- **Bundled**: model providers and recommended coding agents that ship inside
+  the app bundle so they work offline and update with the app.
+- **Market** (`plugins/market.json`): game engines, authoring tools, mini-game
+  bridges, external asset libraries, and extra agents released independently as
+  `ohmygame/<name>`.
 
-Each index lists only what its app can install, so a release of one kind is
-left out of the other. Index v3 runs none of a plugin's code: it checks the
-archive holds only files and folders, then the manifest and the files it names.
-When the old app is retired, v2 stays at its last version, and `plugins/`,
-`index.yml` and `publish.yml` go.
+`publish-official.yml` checks out `WhiteTowerAI/ohmygame` at `OHMYGAME_V3_REF`
+(`main` by default), packs each plugin listed in `plugins/market.json` whose
+`version` does not yet have a `<name>@<version>` GitHub Release here, validates
+it with the exact same checks as the indexer (`src/pack.ts`), and creates the
+Release. Whenever one or more new Releases are published, it immediately invokes
+`index-v3.yml` so the update goes live without waiting for the next cron tick.
 
-Official v3 plugins live in the app repository, beside the ones it ships, so
-its tests and screenshots use them: `plugins/market.json` there names the ones
-released here instead of shipped (`ohmygame/<folder>`). `publish-official.yml`
-reads them from the app at `OHMYGAME_V3_REF` and releases each new version as
-`<folder>@<version>` with its `.tar.gz`: v3 reads only that shape (and
-`v<version>` in a repository of one plugin), v2 only `<folder>-v<version>`, so
-their numbers don't meet; v3's start at 0.1.0. Plugins the app needs offline
-(model providers and agents) ship with the app instead.
+## How the v3 index works
 
-## Official plugins (v2)
+`index-v3.yml` scans public, non-fork GitHub repositories with topic
+`ohmygame-plugin` every 30 minutes (and on demand / after official publishes):
 
-Each folder in [`plugins/`](plugins) is plugin `ohmygame/<folder>`, a
-publisher only this organization can use:
+- **Accepted tags**: `v<version>` for single-plugin repositories, or
+  `<name>@<version>` for multi-plugin repositories. Legacy v2 releases
+  (`<name>-v<version>` or `.zip`-only assets) are ignored without downloading.
+- **Static checks (`src/checks.ts`)**: refuses symlinks, path traversal, and
+  oversized archives, then unpacks into a temporary directory and runs
+  OhMyGame's `readManifest()`, `folderProblems()`, and `indexedPlugin()`
+  without executing any plugin code.
+- **Signed output (`src/builder.ts`)**: signs each valid release with Ed25519
+  over `ohmygame-plugin-release:1\n<id>\n<version>\n<sha256>`, copies its
+  content-addressed icon (`v3/assets/<sha256>.<ext>`) and `.tar.gz` mirror
+  (`packages/<id>/<version>-<sha256>.tar.gz`), writes `v3/index.<sha256>.json`,
+  and finally updates the pointer `v3/index.json` (`public, max-age=60`).
 
-- [Preinstalled plugins](docs/preinstalled-plugins.md): the app comes with 17
-  of the plugins here, pinned to their signed releases. Two more, `web-game-studio`
-  and `game-studio`, held only Skills: since app beta.5.13 they ship as
-  preinstalled Skills from
-  [ohmygame-skills](https://github.com/WhiteTowerAI/ohmygame-skills), and their
-  folders and releases are gone from here.
-- Model providers, one plugin each, so a person adds only those they use:
-  [`siliconflow-cn`](plugins/siliconflow-cn), [`modelscope`](plugins/modelscope),
-  [`command-code`](plugins/command-code) and [`fal`](plugins/fal) (images, video,
-  audio and 3D only).
-- Video and speech: [`minimax`](plugins/minimax), an optional Beta with H3 video
-  and Speech 2.8 for separate China/Global accounts (requires OhMyGame API 2.26).
-- Image and video generation: [`seedance`](plugins/seedance) combines Ark
-  Seedream images and Seedance videos under one key, with a separate BytePlus
-  account (optional Beta, requires OhMyGame API 2.8).
-- Pixel art: [`pixellab`](plugins/pixellab), an optional Beta with PixelLab
-  pictures, characters, objects, animations, rotations, tilesets, tiles,
-  effects, UI and pixel-art edits (requires OhMyGame API 2.34).
-- Pixel art effects: [`pixelfx`](plugins/pixelfx), an optional Beta Pixel
-  Effects panel with pixelfx's 244 code-drawn effects, the project's own
-  effects, sound, an assistant, sprite sheet export and a Library tab of the
-  built-in effects. It is on only in projects that turn it on (requires
-  OhMyGame API 2.38).
-- 3D generation and processing: [`meshy`](plugins/meshy) and
-  [`tripo`](plugins/tripo) include text/image generation, remeshing, texturing
-  and animation (optional Beta, requires OhMyGame API 2.16).
-- Doubao speech: [`doubao-voice`](plugins/doubao-voice), an optional Beta
-  for speech synthesis and Seed Audio, requiring host API 2.25.
-- Audio generation and transcription: [`elevenlabs`](plugins/elevenlabs), an
-  optional Beta with account voices, speech, sound effects, music and Scribe
-  transcription (requires OhMyGame API 2.21).
-- Character speech: [`fish-audio`](plugins/fish-audio), an optional Beta with
-  S2.1 Pro / Pro Free, workspace/public voice search and MP3/WAV output
-  (requires host API 2.25).
-- Level editing: [`level-editor`](plugins/level-editor), an optional Beta
-  Levels panel that edits Tiled JSON maps in the project: tiles, layers,
-  collisions and spawn points. It is on only in projects that turn it on
-  (requires OhMyGame API 2.34).
-- Local image workflows: [`comfyui`](plugins/comfyui), an optional Beta for
-  an existing local server, API-format workflow import and durable image recovery
-  (requires host API 2.31).
-- Local reference speech: [`gpt-sovits`](plugins/gpt-sovits), an optional Beta
-  for an existing GPT-SoVITS server and a configured reference voice, with WAV
-  output and saved-result recovery (requires host API 2.32).
-- Library sources, tabs on the Library page: [`sketchfab`](plugins/sketchfab)
-  searches Sketchfab's downloadable 3D models under CC0, CC BY and CC BY-SA
-  without an account, shows Sketchfab's own viewer on request, and adds a
-  model as GLB once the person signs in with Sketchfab or pastes an API token
-  (optional Beta, requires OhMyGame API 2.35).
-  [`pixel-sprites`](plugins/pixel-sprites) searches 1.4 million AI-generated
-  16×16 pixel art sprites (optional Beta, requires OhMyGame API 2.5;
-  collections, previews and cache durations need 2.35).
-- Messaging connections: [`feishu`](plugins/feishu), an optional private-chat
-  bot with an explicit allowed user, durable delivery tracking and approvals
-  kept in OhMyGame (Beta; use desktop Beta 5.8 or newer). Build it with
-  `npm run build:feishu` only for local development.
-- Testing: [`game-tests`](plugins/game-tests), an optional Beta that keeps a
-  web game's tests in `tests/game/`, runs them in real game windows with up to
-  four players, and shows them with the project's unit tests in an Automated
-  tests panel (requires OhMyGame API 2.37). Build it with `npm run build:game-tests` for
-  source development.
-- Desktop interaction: [`computer-use`](plugins/computer-use), an optional
-  local MCP connection with revocable per-app consent on macOS and per-call
-  approval on Windows/Linux. Requires app API 2.7. Build it
-  with `npm run build:computer-use` for source development. Desktop Beta 5.8 or
-  newer is required; macOS is locally verified, Windows/Linux are unverified Beta targets.
-- Coding agents that speak the Agent Client Protocol, one plugin each:
-  [`antigravity-cli`](plugins/antigravity-cli), [`codebuddy-code`](plugins/codebuddy-code)
-  and [`gemini-cli`](plugins/gemini-cli). Command Code's agent is in
-  [`command-code`](plugins/command-code), with its models: a vendor's agent and
-  models are one plugin.
-
-- H5 publishing: [`taptap`](plugins/taptap) manages existing web builds, store
-  drafts and package bindings with the official CLI. TapTap Maker remains a
-  separate plugin for Maker projects.
-
-`npm test` packs each one as its release attaches it and judges it as the
-index will, so CI refuses one the market wouldn't list. To release one, raise
-`version` in both its `package.json` and `.ohmygame-plugin/plugin.json`; on
-`main`, the [Publish plugins](.github/workflows/publish.yml) workflow makes a
-GitHub release for every version that has none yet: tag `<folder>-v<version>`
-on that commit, with the package as its `.zip` asset
-([`src/pack-release.ts`](src/pack-release.ts): the files `npm pack` would
-publish). Packages marked `private: true` are tested and packed but not
-released until their rollout dependencies are available. Versions published
-before stay on npm.
-
-To try one in OhMyGame before releasing it, choose **Add › From GitHub or this
-computer** on the Plugins page, pick its folder, and turn on **Develop**.
-
-All current official plugins carry `beta: true` in their plugin manifest. This
-shows the app's Beta badge; it is independent of prerelease versions. Existing
-released plugins get a patch version when this metadata changes. Feishu and
-Computer Use are released for desktop Beta 5.8 or newer. Computer
-Use has macOS acceptance; Windows/Linux remain unverified Beta targets.
-
-## Publishing a plugin
-
-A plugin is a [plugin package](https://github.com/WhiteTowerAI/ohmygame/blob/dev/docs/plugins.md)
-released on GitHub. [Publish a plugin](https://www.ohmygame.ai/docs/plugins/publish/)
-walks through it, including publishing from the app's Plugin Builder. The rules:
-
-- in a public repository with the topic `ohmygame-plugin` (forks aren't read);
-- owned by its publisher: plugin `<publisher>/<name>` comes from the GitHub
-  user or organization whose name, lowercased, is `<publisher>`. Only
-  WhiteTowerAI publishes `ohmygame/*`. If two repositories of one owner hold the
-  same plugin, the one released first keeps it and the other's versions are
-  rejected;
-- as a GitHub release (not a draft) whose tag is `v<version>`, the version in
-  `.ohmygame-plugin/plugin.json`. A repository of several plugins tags each
-  `<name>-v<version>` and must attach its package;
-- with the package as the release's one `.zip` asset, or, for a `v<version>`
-  tag, without one: the tag's source is the package then;
-- with no `preinstall`, `install` or `postinstall` script (the app never runs
-  them);
-- under the app's archive size limit.
-
-A project template keeps its `.gitignore` as `gitignore`: npm's rules, which
-packing an official plugin follows, leave out `.gitignore` files.
-
-## What the index job checks
-
-Every 30 minutes, at :17 and :47 (GitHub may run a schedule late or skip it),
-`.github/workflows/index.yml`:
-
-1. finds public repositories with the topic (GitHub's search gives at most
-   1,000), and their releases; GitHub not answering, or a search that timed
-   out, fails the run, so a partial index is never published;
-2. downloads each new release's `.zip` asset, or its tag's source from
-   `codeload.github.com`;
-3. unpacks it with the app's own code, within the app's unpacked size and file
-   limits, as installing it would: at the top of the archive, or in the one
-   folder it was zipped with, refusing links, unsafe or duplicate paths and a
-   manifest folder anywhere else;
-4. checks the package with the app's own package check, from a checkout of
-   WhiteTowerAI/ohmygame (`OHMYGAME_REF`, `dev` by default), and that its id
-   and version agree with the repository's owner and the tag. Nothing from a
-   package is run;
-5. copies the plugin's icon and screenshots out of the package, checked as the
-   app checks them (an icon a PNG, WebP or static SVG of the type its name
-   says; a screenshot a PNG, JPEG or WebP), named by their contents' hash. One
-   the app wouldn't show is left out, not the plugin;
-6. keeps the archive for the mirror at `packages/<publisher>/<name>/<version>-<sha256>.zip`,
-   and signs its record with the market's key;
-7. keeps each plugin with the repository released first, then applies
-   `blocked.json` and `categories.json`, so a block can't move a plugin to
-   another repository;
-8. holds back a version that needs a newer plugin API than the newest
-   published OhMyGame release has (its `v*` tag's `PLUGIN_HOST_API_VERSION`):
-   step 4 checks with `dev`, which may carry an API no app has yet. Such a
-   version is rejected with `waiting: <why>` and without a release until a
-   release brings that API, then the next run lists it. Without that release's
-   API the run fails, so nothing an app can't install is listed;
-9. writes `assets/` and `index.<sha256>.json`, then `index.json` pointing at it.
-
-The workflow cache keeps each release's verdict, keyed by the release, its
-archive and the checks that judged it (the app commit and this indexer's
-source), with the images and archive beside it, so only new releases, or all
-of them after the checks change, are downloaded. A release that can't be
-downloaded is left out until a later run gets it. One taken down on GitHub
-leaves the index and the cache.
-
-## What's in the index
-
-Index v2 (`schemaVersion: 2`) lists every release it read in `versions`:
-
-- `repository` (`owner/repo`), `tag`, `commit`, `version` and `publishedAt`;
-- for an installable one, `plugin`: its id, localized `displayName`,
-  `description` and `longDescription`, `categories`, `keywords`, `appliesTo`,
-  `beta`, the plugin API it needs (`api`, its `engines["ohmygame-api"]`), what it asks for (`grants`) and adds, and its `icon` and
-  `screenshots` (each with a localized `caption`) as paths beside the index:
-  `assets/<sha256>.<ext>`. Images are named by their contents, so they never
-  change and are cached for good;
-- `release`, the market's signed record that the app installs from:
-  `{ id, version, url, size, sha256, key, signature }`, signed with Ed25519
-  over `ohmygame-plugin-release:1\n<id>\n<version>\n<sha256>` (the app's
-  `releaseMessage`). `url` is the mirror's copy. Any copy with that digest,
-  from the mirror, GitHub or a proxy, is checked the same way;
-- `github`, the same archive on GitHub, for a release that attaches it (a
-  tag's source isn't byte-for-byte stable there, so it comes from the mirror);
-- for one that can't be installed, `rejected` reasons instead of `plugin` and
-  `release`.
-
-Beside `versions`:
-
-- `repositories`, by `owner/repo`: `stars`, the owner's GitHub `avatar`, and
-  `createdAt`, from the topic search;
-- `featured`: the plugins in `featured.json` that can be installed, in its order.
-
-The npm index (v1, `index.json` beside `v2/`) is no longer built. It stays at
-its last version, so older apps keep reading it.
+Legacy v1 (`index.json`) and v2 (`v2/index.json`, built for the retired
+Electron app) stay frozen at their final snapshots on R2 so un-upgraded clients
+keep resolving them.
 
 ## Curating
 
-All three files are read every run, and one that doesn't parse fails it, so a typo can't
-quietly unblock a repository. The tests check them too, so a pull request that breaks one
-fails CI before it's merged, and the last good index stays up meanwhile.
+All three files are parsed strictly on every run and checked in CI so a typo
+cannot silently unblock a repository or break a scheduled build:
 
-- `blocked.json` is a list of `{ "repository": "owner/repo", "plugin": "owner/name", "version": "1.0.0", "reason": "…" }`.
-  Leave out `version` to block every version, and `plugin` to block every plugin
-  of the repository. A blocked version stays in the index with its plugin,
-  rejected with `blocked: <reason>` and without a release, so the app can say why it's gone.
-- `featured.json` is a list of plugin ids, like `"acme/tiles"`.
-- `categories.json` maps plugin ids to one to three categories the app knows, like
-  `{ "acme/tiles": ["art", "design"] }`, listed in place of what the plugin's
-  manifest says, for a plugin that has none or the wrong ones.
+- `blocked.json`: list of `{ "repository": "owner/repo", "plugin"?: "owner/name", "version"?: "1.0.0", "reason": "…" }`.
+- `featured.json`: ordered list of plugin ids (`"owner/name"`).
+- `categories.json`: map of plugin ids to 1–3 known app category slugs,
+  overriding what their manifests declare.
 
 ## Configuration
 
 Repository variables:
 
-| Variable                 | Example                               | Purpose                                     |
-| ------------------------ | ------------------------------------- | ------------------------------------------- |
-| `R2_ACCOUNT_ID`          | Cloudflare account ID                 | Builds the R2 S3 endpoint                   |
-| `R2_BUCKET`              | `ohmygame-plugins`                    | Destination bucket                          |
-| `R2_PLUGIN_INDEX_PREFIX` | `plugins`                             | Key prefix, without surrounding slashes     |
-| `PLUGIN_MIRROR_URL`      | `https://plugins.ohmygame.ai/plugins` | Where that prefix is served, for `release.url` |
-| `PLUGIN_RELEASE_KEY_ID`  | `ohmygame-market-1`                   | The signing key's id, which the app knows   |
-| `OHMYGAME_REF`           | a commit of the old app               | The app ref whose checks index v2 uses      |
-| `OHMYGAME_V3_REF`        | `dev`                                 | The app ref whose checks index v3 uses      |
+| Variable | Example | Purpose |
+| --- | --- | --- |
+| `R2_ACCOUNT_ID` | Cloudflare account ID | Builds the R2 S3 endpoint |
+| `R2_BUCKET` | `ohmygame-plugins` | Destination bucket |
+| `R2_PLUGIN_INDEX_PREFIX` | `plugins` | Key prefix without leading/trailing slashes |
+| `PLUGIN_MIRROR_URL` | `https://plugins.ohmygame.ai/plugins` | Public mirror base URL for `release.url` |
+| `PLUGIN_RELEASE_KEY_ID` | `ohmygame-market-1` | Signing key id trusted by the app |
+| `OHMYGAME_V3_REF` | `main` | `WhiteTowerAI/ohmygame` ref for checks & official plugins |
 
 Repository secrets:
 
-- `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, an R2 API token with object
-  write access to the bucket. Until they are set, the index stays a workflow
-  artifact;
-- `PLUGIN_RELEASE_KEY`, the market's Ed25519 private key (PKCS#8 PEM). The app
-  carries its public key and trusts it for every publisher. Without it the
-  run fails.
-
-Below the prefix, the run uploads `packages/` (the mirror's archives, kept
-for good), then `v2/assets/` and `v2/index.<sha256>.json`, all with an
-immutable cache header, then `v2/index.json`, so a client never sees a pointer
-before its file or a release before its archive. Nothing uploaded is deleted,
-since an app may still hold an older index. `v2/index.json` is cached for a
-minute (`public, max-age=60`): every running app reads it every 30 minutes, so
-a CDN in front of the bucket (a Cloudflare Cache Rule on its domain) can
-answer most of those reads.
+- `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`: R2 object write credentials.
+- `PLUGIN_RELEASE_KEY`: Ed25519 private key (PKCS#8 PEM).
 
 ## Development
 
 ```sh
 npm ci
 ln -s ../ohmygame app   # an OhMyGame checkout with its dependencies installed
+npm run typecheck
 npm test
-# A local index, signed with a key of your own:
+
+# Build a local signed index for one repository:
 openssl genpkey -algorithm ed25519 -out dev-key.pem
 PLUGIN_RELEASE_KEY="$(cat dev-key.pem)" PLUGIN_RELEASE_KEY_ID=dev \
-  npm run build -- --out out --cache cache.json --images images --archives archives \
+  npm run build -- --app app --out out --cache cache.json --images images --archives archives \
   --repository owner/repo
-npx tsx src/pack-release.ts plugins/tiled tiled.zip   # an official plugin's release asset
-# Index v3, against a checkout of the current app:
-ln -s ../ohmygame app-v3
-PLUGIN_RELEASE_KEY="$(cat dev-key.pem)" PLUGIN_RELEASE_KEY_ID=dev \
-  npx tsx src/v3/build.ts --cache cache-v3.json --repository owner/repo
-npx tsx src/v3/pack.ts app-v3/plugins/tiled tiled.tar.gz   # an official v3 plugin's release asset
+
+# Pack and validate an official market plugin:
+npm run pack -- app/plugins/godot godot.tar.gz --app app
 ```

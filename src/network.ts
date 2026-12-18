@@ -1,6 +1,10 @@
-// Reading the network for the index jobs.
+// Reading the network for the index job.
 
-import { ArchiveTooLarge, DownloadError } from "./index-builder.ts";
+/** The archive couldn't be downloaded for now; the next run will try again. */
+export class DownloadError extends Error {}
+
+/** The archive is larger than the app allows; kept in the cache as a rejection. */
+export class ArchiveTooLarge extends Error {}
 
 /** A fetch that tries again on a network error or a 5xx/429 answer. */
 export async function fetchWithRetry(url: string, init?: RequestInit): Promise<Response> {

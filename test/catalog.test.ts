@@ -10,7 +10,8 @@ import {
   parseCategories,
   parseFeatured,
 } from "../src/catalog.ts";
-import { loadAppChecks, type IndexedVersion } from "../src/checks.ts";
+import type { IndexedVersion } from "../src/builder.ts";
+import { loadAppChecks } from "../src/checks.ts";
 
 const version = (repository: string, ver: string, publishedAt: string, id: string | null = "acme/tiles"): IndexedVersion => ({
   repository,
@@ -18,7 +19,7 @@ const version = (repository: string, ver: string, publishedAt: string, id: strin
   commit: "0".repeat(40),
   version: ver,
   publishedAt,
-  ...(id ? { plugin: { id, displayName: {}, description: {}, grants: [], adds: {} } } : { rejected: ["no"] }),
+  ...(id ? { plugin: { id, name: id.split("/")[1]!, description: "Plugin", code: false } } : { rejected: ["no"] }),
 });
 
 const KNOWN = ["engine", "art", "3d"];

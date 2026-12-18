@@ -3,7 +3,6 @@
     "target": "ES2023",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "customConditions": ["ohmygame-source"],
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -11,5 +10,5 @@
     "types": ["node"],
     "resolveJsonModule": true
   },
-  "include": ["src", "test", "plugins/feishu/src", "plugins/computer-use/src", "plugins/game-tests/src"]
+  "include": ["src", "test"]
 }

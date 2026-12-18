@@ -1,55 +1,64 @@
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash, createPublicKey, generateKeyPairSync, verify } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { pathToFileURL } from "node:url";
-import { loadAppChecks, type AppChecks } from "../src/checks.ts";
-import { GitHubError, githubApi, parseTag, parseV3Tag, type FoundRelease, type FoundRepository, type GitHubApi } from "../src/github.ts";
-import { buildIndex, DownloadError, type CachedRelease } from "../src/index-builder.ts";
+import * as tar from "tar";
+import { buildIndex, type CachedRelease, type IndexedVersion } from "../src/builder.ts";
+import { judgeArchive, loadAppChecks, type AppChecks } from "../src/checks.ts";
+import { githubApi, type FoundRelease, type FoundRepository, type GitHubApi } from "../src/github.ts";
+import { DownloadError } from "../src/network.ts";
+import { packOfficial } from "../src/pack.ts";
 import { signingKey } from "../src/signing.ts";
-import { zip } from "./zip.ts";
 
 const APP = process.env.OHMYGAME_APP ?? "app";
 const MIRROR = "https://plugins.example/plugins";
-let app: AppChecks;
-let scratch: string;
-let verifyReleaseSignature: (release: unknown, keys: unknown) => void;
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
 const pair = generateKeyPairSync("ed25519");
 const key = signingKey("market-test", pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString());
-const publicKey = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+let app: AppChecks;
+let scratch: string;
 
 before(async () => {
   app = await loadAppChecks(APP);
-  ({ verifyReleaseSignature } = await import(pathToFileURL(path.resolve(APP, "src/daemon/plugin-releases.ts")).href));
-  scratch = await mkdtemp(path.join(tmpdir(), "ohmygame-index-test-"));
+  scratch = await mkdtemp(path.join(tmpdir(), "ohmygame-index-v3-test-"));
 });
 after(() => rm(scratch, { recursive: true, force: true }));
 
-const plugin = (id: string, version: string, prefix = "", api = "^2.0.0") => zip(Object.fromEntries(Object.entries({
-  ".ohmygame-plugin/plugin.json": JSON.stringify({ id, version, engines: { "ohmygame-api": api }, displayName: "Tiles", description: "Tile maps.", contributes: { skills: "./skills/" } }),
-  "skills/tiles/SKILL.md": "---\nname: tiles\ndescription: Tile maps.\n---\n",
-}).map(([file, content]) => [`${prefix}${file}`, content])));
+/** A plugin's files packed as a release's .tar.gz, under `top/` when given. */
+async function packed(files: Record<string, string>, top = "", links: Record<string, string> = {}): Promise<Buffer> {
+  const root = await mkdtemp(path.join(scratch, "pack-"));
+  for (const [file, content] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(root, top, file)), { recursive: true });
+    await writeFile(path.join(root, top, file), content);
+  }
+  for (const [file, target] of Object.entries(links)) await symlink(target, path.join(root, top, file));
+  const chunks: Buffer[] = [];
+  for await (const chunk of tar.c({ gzip: true, cwd: root }, top ? [top] : await readdir(root)) as AsyncIterable<Buffer>) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+const manifest = (name: string, version: string, fields: Record<string, unknown> = {}) =>
+  JSON.stringify({ name, version, displayName: "Tiles", description: "Tile maps.", categories: ["art", "nonsense"], icon: "icon.svg", ...fields });
 
 let nextId = 1;
 const release = (tag: string, assets: string[] = [], fields: Partial<FoundRelease> = {}): FoundRelease => ({
   id: nextId++,
   tag,
   draft: false,
-  publishedAt: `2026-11-${String(nextId).padStart(2, "0")}T00:00:00Z`,
+  publishedAt: `2026-12-${String(nextId).padStart(2, "0")}T00:00:00Z`,
   assets: assets.map((name) => ({ id: nextId++, name, size: 100, url: `https://github.com/assets/${name}` })),
   ...fields,
 });
+const repo = (owner: string, name: string): FoundRepository => ({ owner, repo: name, stars: 3 });
 
-/** GitHub and downloads as a run would see them. */
-function world(repositories: { repo: FoundRepository; releases: FoundRelease[] }[], files: Record<string, Buffer | Promise<Buffer>>) {
+function world(repositories: { repo: FoundRepository; releases: FoundRelease[] }[], files: Record<string, Buffer>) {
   const downloads: string[] = [];
   const github: GitHubApi = {
     repositories: async () => repositories.map((item) => item.repo),
-    releases: async (owner, repo) => repositories.find((item) => item.repo.owner === owner && item.repo.repo === repo)!.releases,
+    releases: async (owner, name) => repositories.find((item) => item.repo.owner === owner && item.repo.repo === name)!.releases,
     commit: async (_owner, _repo, tag) => createHash("sha1").update(tag).digest("hex"),
-    releasedApi: async () => assert.fail("the builder doesn't look up the app's release"),
   };
   const download = async (url: string) => {
     downloads.push(url);
@@ -63,219 +72,165 @@ function world(repositories: { repo: FoundRepository; releases: FoundRelease[] }
 async function folders() {
   const root = await mkdtemp(path.join(scratch, "run-"));
   const lists = path.join(root, "lists");
-  const { mkdir } = await import("node:fs/promises");
   await mkdir(lists);
-  await writeFile(path.join(lists, "blocked.json"), "[]");
-  await writeFile(path.join(lists, "categories.json"), "{}");
-  await writeFile(path.join(lists, "featured.json"), '["acme/tiles"]');
+  await writeFile(path.join(lists, "blocked.json"), JSON.stringify([{ repository: "acme/blocked", reason: "spam" }]));
+  await writeFile(path.join(lists, "categories.json"), JSON.stringify({ "acme/tiles": ["art", "design"] }));
+  await writeFile(path.join(lists, "featured.json"), '["acme/tiles", "ohmygame/godot"]');
   return { out: path.join(root, "out"), images: path.join(root, "images"), archives: path.join(root, "archives"), lists };
 }
 
-const repo = (owner: string, name: string): FoundRepository => ({ owner, repo: name, stars: 3, createdAt: "2026-01-01T00:00:00Z" });
-
-describe("parseTag", () => {
-  it("reads v<version>, and <name>-v<version> for a repository of several plugins", () => {
-    assert.deepEqual(parseTag("v1.2.0"), { version: "1.2.0" });
-    assert.deepEqual(parseTag("v1.2.0-beta.1"), { version: "1.2.0-beta.1" });
-    assert.deepEqual(parseTag("game-studio-v0.1.2"), { name: "game-studio", version: "0.1.2" });
-    for (const tag of ["1.2.0", "v1.2", "release-1", "V1.2.0", "Tiles-v1.0.0", "v01.0.0", "game-studio@0.1.2"]) assert.equal(parseTag(tag), undefined, tag);
-    // Index v3's: a repository of several names each `<name>@<version>`, never the old app's shape.
-    assert.deepEqual(parseV3Tag("game-studio@0.1.2"), { name: "game-studio", version: "0.1.2" });
-    assert.deepEqual(parseV3Tag("v1.2.0"), { version: "1.2.0" });
-    assert.equal(parseV3Tag("game-studio-v0.1.2"), undefined);
-  });
-});
-
-describe("githubApi", () => {
-  it("fails rather than list only what a timed-out search found", async () => {
-    const api = githubApi(async () => Response.json({ incomplete_results: true, items: [] }), "");
-    await assert.rejects(api.repositories("ohmygame-plugin"), /timed out/);
-  });
-
-  it("reads the plugin API of the newest published app release", async () => {
-    const asked: string[] = [];
-    const source = (api: string) => ({ content: Buffer.from(`export const PLUGIN_UI_MAJORS = ["1"];\nexport const PLUGIN_HOST_API_VERSION = "${api}";\n`).toString("base64") });
-    let file: unknown = source("2.38.0");
-    let tags = [{ tag_name: "v0.0.0-beta.5.13", draft: false, published_at: "2026-12-03T11:45:29Z" }];
-    const api = githubApi(async (url) => {
-      asked.push(url);
-      return Response.json(url.includes("/contents/") ? file : [
-        { tag_name: "v0.0.0-beta.6", draft: true, published_at: null },
-        { tag_name: "game-sdk-v1.0.0", draft: false, published_at: "2026-12-04T00:00:00Z" },
-        { tag_name: "v0.0.0-beta.5.12", draft: false, published_at: "2026-12-01T10:23:27Z" },
-        ...tags,
-      ]);
-    }, "");
-    assert.deepEqual(await api.releasedApi("WhiteTowerAI", "ohmygame"), { tag: "v0.0.0-beta.5.13", api: "2.38.0" });
-    assert.equal(asked[1], "https://api.github.com/repos/WhiteTowerAI/ohmygame/contents/src/shared/plugin-manifest.ts?ref=v0.0.0-beta.5.13");
-    // Build metadata, and a typed constant.
-    tags = [{ tag_name: "v0.0.0-beta.6+build.1", draft: false, published_at: "2026-12-05T00:00:00Z" }];
-    file = { content: Buffer.from('export const PLUGIN_HOST_API_VERSION: string = "2.40.0";').toString("base64") };
-    assert.deepEqual(await api.releasedApi("WhiteTowerAI", "ohmygame"), { tag: "v0.0.0-beta.6+build.1", api: "2.40.0" });
-    // Not guessed when the release doesn't say.
-    file = { content: Buffer.from("export const OTHER = 1;").toString("base64") };
-    await assert.rejects(api.releasedApi("WhiteTowerAI", "ohmygame"), /doesn't declare PLUGIN_HOST_API_VERSION/);
-  });
-});
-
-describe("buildIndex", () => {
-  it("lists signed releases from repositories with the topic, mirrored by digest", async () => {
-    const dirs = await folders();
-    const asset = await plugin("acme/tiles", "1.2.0");
-    const source = await plugin("acme/tiles", "1.1.0", "tiles-abc/");
-    const tiles = repo("Acme", "tiles");
-    const releases = [
-      release("v1.1.0"),
-      release("v1.2.0", ["tiles-1.2.0.zip", "notes.txt"]),
-      release("v1.3.0", [], { draft: true }),
-      release("nightly"),
-    ];
-    const commit = (tag: string) => createHash("sha1").update(tag).digest("hex");
-    const { github, download, downloads } = world([{ repo: tiles, releases }], {
-      "https://github.com/assets/tiles-1.2.0.zip": asset,
-      [`https://codeload.github.com/Acme/tiles/zip/${commit("v1.1.0")}`]: source,
-    });
-    const cache: Record<string, CachedRelease> = {};
-    const run = () => buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", ...dirs, cache });
-    const { index, pointer } = await run() as { index: any; pointer: any };
-
-    // Only tags that name a version, and no drafts.
-    assert.deepEqual(index.versions.map((item: any) => item.tag), ["v1.1.0", "v1.2.0"]);
-    assert.deepEqual(index.repositories, { "Acme/tiles": { stars: 3, createdAt: "2026-01-01T00:00:00Z" } });
-    assert.deepEqual(index.featured, ["acme/tiles"]);
-    const [older, newer] = index.versions;
-    assert.equal(older.commit, commit("v1.1.0"));
-    // A release without a .zip asset is its tag's source, from the mirror only.
-    assert.equal(older.github, undefined);
-    assert.equal(newer.github, "https://github.com/assets/tiles-1.2.0.zip");
-    const sha256 = createHash("sha256").update(asset).digest("hex");
-    assert.deepEqual(newer.release, { ...newer.release, id: "acme/tiles", version: "1.2.0", size: asset.length, sha256, url: `${MIRROR}/packages/acme/tiles/1.2.0-${sha256}.zip`, key: "market-test" });
-    // The app's own check accepts the signature, for this publisher only.
-    for (const item of index.versions) verifyReleaseSignature(item.release, { "market-test": { publicKey, publishers: ["acme"] } });
-    assert.throws(() => verifyReleaseSignature({ ...newer.release, sha256: "0".repeat(64) }, { "market-test": { publicKey, publishers: ["acme"] } }), /invalid signature/);
-    // The mirror's copy is the bytes that were judged and signed.
-    assert.deepEqual(await readFile(path.join(dirs.archives, "packages", "acme", "tiles", `1.2.0-${sha256}.zip`)), asset);
-    const text = await readFile(path.join(dirs.out, pointer.latest), "utf8");
-    assert.equal(createHash("sha256").update(text).digest("hex"), pointer.sha256);
-    assert.equal(pointer.schemaVersion, 2);
-
-    // A second run downloads nothing it has judged.
-    downloads.length = 0;
-    await run();
-    assert.deepEqual(downloads, []);
-    // A release taken down on GitHub leaves the cache and the mirror's folder.
-    releases.splice(1, 1);
-    await run();
-    assert.deepEqual(Object.keys(cache), ["acme/tiles@v1.1.0"]);
-    assert.deepEqual(await readdir(path.join(dirs.archives, "packages", "acme", "tiles")), [`1.1.0-${createHash("sha256").update(source).digest("hex")}.zip`]);
-  });
-
-  it("never changes a signed version: a moved tag or new checks judge the mirror's copy again", async () => {
-    const dirs = await folders();
-    const first = await plugin("acme/tiles", "1.0.0", "tiles-a/");
-    const files: Record<string, Buffer | Promise<Buffer>> = {};
-    let commit = "a".repeat(40);
-    const { github, download, downloads } = world([{ repo: repo("acme", "tiles"), releases: [release("v1.0.0")] }], files);
-    github.commit = async () => commit;
-    files[`https://codeload.github.com/acme/tiles/zip/${commit}`] = first;
-    const cache: Record<string, CachedRelease> = {};
-    const run = async () => ((await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", ...dirs, cache })) as { index: any }).index;
-    const signed = (await run()).versions[0].release;
-    // The tag moves to other code, and the app's checks change.
-    commit = "b".repeat(40);
-    files[`https://codeload.github.com/acme/tiles/zip/${commit}`] = plugin("acme/tiles", "1.0.0", "tiles-b/");
-    for (const entry of Object.values(cache)) entry.checks = "older checks";
-    downloads.length = 0;
-    const again = (await run()).versions[0];
-    assert.deepEqual(downloads, []);
-    assert.deepEqual(again.release, signed);
-    assert.equal(again.commit, "a".repeat(40));
-  });
-
-  it("leaves out a repository GitHub no longer has, a tag on no commit and a second release of one version", async () => {
-    const dirs = await folders();
-    const { github, download } = world([
-      { repo: repo("acme", "tiles"), releases: [release("v1.0.0", ["a.zip"]), release("tiles-v1.0.0", ["b.zip"]), release("v2.0.0")] },
-      { repo: repo("acme", "gone"), releases: [] },
-    ], {
-      "https://github.com/assets/a.zip": plugin("acme/tiles", "1.0.0"),
-      "https://github.com/assets/b.zip": plugin("acme/tiles", "1.0.0", "x/"),
-    });
-    // Search lags: it lists a deleted repository, and one repository twice.
-    const found = await github.repositories("ohmygame-plugin");
-    github.repositories = async () => [...found, found[0]!];
-    const releases = github.releases;
-    github.releases = async (owner, name) => {
-      if (name === "gone") throw new GitHubError(404, "https://api.github.com/repos/acme/gone/releases");
-      return releases(owner, name);
+describe("index v3", () => {
+  it("lists what the app installs, signed, with full Discover metadata, and leaves out old-app plugins and unsafe archives", async () => {
+    const rich = {
+      displayName: { en: "Tiles", "zh-CN": "瓦片" },
+      description: { en: "Tile maps.", "zh-CN": "瓦片地图。" },
+      about: { en: "Full overview.", "zh-CN": "完整介绍。" },
+      homepage: "https://tiles.example.test/docs",
+      try: [{ en: "Build a tile map.", "zh-CN": "做一个瓦片地图。" }],
+      pages: [{ id: "panel", place: "project", file: "panel.html", title: "Tiles" }],
+      templates: "templates",
+      skills: "skills",
+      agents: [{ id: "tiles-agent", title: "Tiles Agent", driver: "acp", command: "tiles-cli", args: ["acp"], install: { command: "npm i -g tiles-cli", url: "https://tiles.example.test/install", signIn: "tiles-cli login" } }],
+      minAppVersion: "0.0.1",
     };
-    github.commit = async (_owner, _repo, tag) => {
-      if (tag === "v2.0.0") throw new GitHubError(422, "https://api.github.com/repos/acme/tiles/commits/v2.0.0");
-      return "c".repeat(40);
-    };
-    const { index } = await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", ...dirs, cache: {} }) as { index: any };
-    assert.deepEqual(Object.keys(index.repositories), ["acme/tiles"]);
-    assert.deepEqual(index.versions.map((item: any) => [item.tag, item.rejected ?? "ok"]), [
-      ["v1.0.0", "ok"],
-      // The app knows a release by id and version, so the one published later can't have it.
-      ["tiles-v1.0.0", ["acme/tiles 1.0.0 is already released as acme/tiles v1.0.0"]],
-      ["v2.0.0", ["tag v2.0.0 doesn't point to a commit"]],
-    ]);
-  });
-
-  it("rejects a release whose tag, owner or assets don't fit its plugin", async () => {
+    const good = await packed({
+      "omg-plugin.json": manifest("tiles", "1.0.0", rich),
+      "icon.svg": ICON,
+      "panel.html": "<!doctype html><p>Tiles</p>",
+      "templates/starter/template.json": JSON.stringify({ title: "Starter" }),
+      "skills/tile-craft/SKILL.md": "---\nname: tile-craft\ndescription: Craft tile maps\n---\n",
+    }, "tiles");
+    const source = await packed({ "omg-plugin.json": manifest("tiles", "0.9.0", { icon: undefined }) });
+    const godot = JSON.parse(await readFile(path.join(APP, "plugins/godot/omg-plugin.json"), "utf8")) as { version: string };
+    const { github, download, downloads } = world(
+      [
+        { repo: repo("Acme", "tiles"), releases: [release("v1.0.0", ["tiles-1.0.0.tar.gz"]), release("v0.9.0"), release("v0.1.0", [], { draft: true })] },
+        { repo: repo("acme", "old"), releases: [release("v2.0.0", ["old-2.0.0.zip"])] },
+        { repo: repo("acme", "linky"), releases: [release("v0.1.0", ["linky.tar.gz"])] },
+        { repo: repo("acme", "odd"), releases: [release("v0.1.0", ["odd.tar.gz"])] },
+        { repo: repo("acme", "wrong"), releases: [release("v0.2.0", ["wrong.tar.gz"])] },
+        { repo: repo("acme", "blocked"), releases: [release("v0.1.0", ["blocked.tar.gz"])] },
+        // Legacy v2 tags (`godot-v9.0.0`) are ignored; only `<name>@<version>` is indexed.
+        { repo: repo("WhiteTowerAI", "ohmygame-plugins"), releases: [release(`godot@${godot.version}`, [`godot-${godot.version}.tar.gz`]), release("godot-v9.0.0", ["godot-9.0.0.zip"])] },
+      ],
+      {
+        "https://github.com/assets/tiles-1.0.0.tar.gz": good,
+        [`https://codeload.github.com/Acme/tiles/tar.gz/${createHash("sha1").update("v0.9.0").digest("hex")}`]: source,
+        [`https://codeload.github.com/acme/old/tar.gz/${createHash("sha1").update("v2.0.0").digest("hex")}`]: await packed({ "omg-plugin.json": manifest("old", "2.0.0", { icon: undefined }) }),
+        "https://github.com/assets/linky.tar.gz": await packed({ "omg-plugin.json": manifest("linky", "0.1.0", { icon: undefined }) }, "linky", { "secrets.txt": "/etc/passwd" }),
+        // Its icon is a folder: listed without one.
+        "https://github.com/assets/odd.tar.gz": await packed({ "omg-plugin.json": manifest("odd", "0.1.0"), "icon.svg/readme.txt": "not an icon" }, "odd"),
+        "https://github.com/assets/wrong.tar.gz": await packed({ "omg-plugin.json": manifest("wrong", "0.3.0", { icon: undefined }) }),
+        "https://github.com/assets/blocked.tar.gz": await packed({ "omg-plugin.json": manifest("blocked", "0.1.0", { icon: undefined }) }),
+        [`https://github.com/assets/godot-${godot.version}.tar.gz`]: (await packOfficial(app, path.join(APP, "plugins/godot"))).archive,
+      },
+    );
     const dirs = await folders();
-    const { github, download } = world([
-      { repo: repo("acme", "tiles"), releases: [release("v2.0.0", ["a.zip"]), release("v2.1.0", ["one.zip", "two.zip"])] },
-      { repo: repo("mallory", "tiles"), releases: [release("v1.0.0", ["m.zip"])] },
-      { repo: repo("WhiteTowerAI", "ohmygame-plugins"), releases: [release("tiles-v1.0.0", ["t.zip"]), release("maps-v1.0.0")] },
-    ], {
-      "https://github.com/assets/a.zip": plugin("acme/tiles", "1.9.0"),
-      "https://github.com/assets/m.zip": plugin("acme/tiles", "1.0.0"),
-      "https://github.com/assets/t.zip": plugin("ohmygame/tiles", "1.0.0"),
-    });
-    const { index } = await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", ...dirs, cache: {} }) as { index: any };
-    const byTag = Object.fromEntries(index.versions.map((item: any) => [`${item.repository} ${item.tag}`, item]));
-    assert.deepEqual(byTag["acme/tiles v2.0.0"].rejected, ["plugin.json says version 1.9.0, the tag 2.0.0"]);
-    assert.deepEqual(byTag["acme/tiles v2.1.0"].rejected, ["release v2.1.0 has more than one .zip asset"]);
-    assert.deepEqual(byTag["mallory/tiles v1.0.0"].rejected, ["plugin acme/tiles must be published by acme, not mallory"]);
-    // A repository of several plugins attaches each one's package.
-    assert.equal(byTag["WhiteTowerAI/ohmygame-plugins tiles-v1.0.0"].plugin.id, "ohmygame/tiles");
-    assert.deepEqual(byTag["WhiteTowerAI/ohmygame-plugins maps-v1.0.0"].rejected, ["release maps-v1.0.0 has no .zip asset"]);
-    // Nothing rejected can be installed.
-    for (const item of index.versions) if (item.rejected) assert.equal(item.release, undefined);
-  });
-
-  it("holds back a version that needs a plugin API no released app has, until one does", async () => {
-    const dirs = await folders();
-    const { github, download } = world([{ repo: repo("acme", "tiles"), releases: [release("v1.0.0", ["a.zip"]), release("v1.1.0", ["b.zip"])] }], {
-      "https://github.com/assets/a.zip": plugin("acme/tiles", "1.0.0"),
-      "https://github.com/assets/b.zip": plugin("acme/tiles", "1.1.0", "", "^2.1.0"),
-    });
     const cache: Record<string, CachedRelease> = {};
-    const run = async (released?: { tag: string; api: string }) =>
-      ((await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", ...dirs, cache, ...(released ? { released } : {}) })) as { index: any }).index;
-    const held = await run({ tag: "v1.0.0", api: "2.0.5" });
-    assert.deepEqual(held.versions.map((item: any) => [item.tag, item.plugin.api, item.rejected, Boolean(item.release)]), [
-      ["v1.0.0", "^2.0.0", undefined, true],
-      ["v1.1.0", "^2.1.0", ["waiting: needs plugin API ^2.1.0, and the newest OhMyGame, v1.0.0, has 2.0.5"], false],
-    ]);
-    // The plugin stays featured by the version that can be installed.
-    assert.deepEqual(held.featured, ["acme/tiles"]);
-    // A release that brings it lists it, and so does a run that doesn't know the release.
-    for (const listed of [await run({ tag: "v1.1.0", api: "2.1.0" }), await run()])
-      assert.deepEqual(listed.versions.map((item: any) => [item.tag, item.rejected, Boolean(item.release)]), [["v1.0.0", undefined, true], ["v1.1.0", undefined, true]]);
-  });
-
-  it("keeps no release for a blocked version, and leaves out one that didn't download, for now", async () => {
-    const dirs = await folders();
-    await writeFile(path.join(dirs.lists, "blocked.json"), '[{"repository":"acme/Tiles","version":"1.0.0","reason":"broken"}]');
-    const { github, download } = world([{ repo: repo("acme", "tiles"), releases: [release("v1.0.0", ["a.zip"]), release("v1.1.0", ["b.zip"])] }], {
-      "https://github.com/assets/a.zip": plugin("acme/tiles", "1.0.0"),
-    });
     const lines: string[] = [];
-    const { index } = await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", ...dirs, cache: {}, log: (line) => lines.push(line) }) as { index: any };
-    assert.deepEqual(index.versions.map((item: any) => [item.tag, item.rejected, item.release]), [["v1.0.0", ["blocked: broken"], undefined]]);
-    assert.ok(lines.some((line) => line.includes("left out acme/tiles v1.1.0 for now")));
+    const { index, pointer } = (await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", cache, ...dirs, log: (line) => lines.push(line) })) as {
+      index: { schemaVersion: number; versions: IndexedVersion[]; featured: string[]; repositories: Record<string, unknown> };
+      pointer: { latest: string; sha256: string };
+    };
+
+    assert.equal(index.schemaVersion, 3);
+    assert.deepEqual(index.versions.map((version) => `${version.plugin!.id} ${version.version}`), ["acme/odd 0.1.0", "acme/tiles 1.0.0", "acme/tiles 0.9.0", `ohmygame/godot ${godot.version}`]);
+    assert.deepEqual(index.featured, ["acme/tiles", "ohmygame/godot"]);
+    assert.deepEqual(Object.keys(index.repositories).sort(), ["Acme/tiles", "WhiteTowerAI/ohmygame-plugins", "acme/odd"]);
+    assert.equal(index.versions.find((version) => version.plugin!.id === "acme/odd")!.plugin!.icon, undefined);
+    const tiles = index.versions.find((version) => version.version === "1.0.0")!;
+    assert.deepEqual(tiles.plugin, {
+      id: "acme/tiles",
+      name: "tiles",
+      minAppVersion: "0.0.1",
+      displayName: rich.displayName,
+      description: rich.description,
+      about: rich.about,
+      homepage: rich.homepage,
+      categories: ["art", "design"],
+      icon: tiles.plugin!.icon,
+      pages: [{ id: "panel", place: "project", title: "Tiles" }],
+      templates: [{ name: "tiles/starter", title: "Starter" }],
+      skills: ["tile-craft"],
+      agents: ["tiles-agent"],
+      try: rich.try,
+      code: false,
+    });
+    assert.match(tiles.plugin!.icon!, /^assets\/[0-9a-f]{64}\.svg$/);
+    assert.equal(tiles.github, "https://github.com/assets/tiles-1.0.0.tar.gz");
+    const sha256 = createHash("sha256").update(good).digest("hex");
+    assert.deepEqual({ ...tiles.release, signature: "" }, { id: "acme/tiles", version: "1.0.0", url: `${MIRROR}/packages/acme/tiles/1.0.0-${sha256}.tar.gz`, size: good.length, sha256, key: "market-test", signature: "" });
+    // Signed as the app checks it (packages/engine/src/plugins/market.ts).
+    const message = Buffer.from(`ohmygame-plugin-release:1\nacme/tiles\n1.0.0\n${sha256}`);
+    assert.ok(verify(null, message, createPublicKey(pair.publicKey.export({ format: "pem", type: "spki" })), Buffer.from(tiles.release!.signature, "base64")));
+    assert.deepEqual(await readFile(path.join(dirs.archives, "packages/acme/tiles", `1.0.0-${sha256}.tar.gz`)), good);
+    assert.deepEqual((await readdir(path.join(dirs.out, "assets"))).sort(), index.versions.flatMap((version) => (version.plugin?.icon ? [path.basename(version.plugin.icon)] : [])).filter((file, at, all) => all.indexOf(file) === at).sort());
+    const text = await readFile(path.join(dirs.out, pointer.latest));
+    assert.equal(createHash("sha256").update(text).digest("hex"), pointer.sha256);
+
+    const why = (repository: string) => lines.find((line) => line.includes(` ${repository} `));
+    assert.match(why("acme/old")!, /is for the old app/);
+    assert.match(why("acme/linky")!, /secrets\.txt is a SymbolicLink/);
+    assert.match(why("acme/wrong")!, /the tag says version 0\.2\.0, and its omg-plugin\.json 0\.3\.0/);
+    assert.match(why("acme/blocked")!, /blocked: spam/);
+    // Old-app releases aren't downloaded at all.
+    assert.ok(!downloads.some((url) => url.includes("/old") || url.endsWith(".zip") || url.includes("godot-9.0.0")));
+
+    // A second run judges nothing again.
+    downloads.length = 0;
+    await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", cache, ...dirs });
+    assert.deepEqual(downloads, []);
+
+    // Once its .zip is gone, an old-app release is judged again, from its source.
+    const old = (await github.releases("acme", "old"))[0]!;
+    old.assets = [];
+    await buildIndex({ app, github, download, key, mirror: MIRROR, topic: "ohmygame-plugin", cache, ...dirs });
+    assert.deepEqual(downloads, [`https://codeload.github.com/acme/old/tar.gz/${createHash("sha1").update("v2.0.0").digest("hex")}`]);
+  });
+
+  it("paginates GitHub releases beyond 100 entries and stops once a page is short", async () => {
+    const requested: string[] = [];
+    const makePage = (start: number, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: start + index,
+        tag_name: `plugin-${start + index}@0.1.0`,
+        draft: false,
+        published_at: "2026-12-18T00:00:00Z",
+        assets: [],
+      }));
+    const api = githubApi(async (url) => {
+      requested.push(url);
+      const page = Number(new URL(url).searchParams.get("page"));
+      const body = page === 1 ? makePage(1, 100) : page === 2 ? makePage(101, 25) : [];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const releases = await api.releases("WhiteTowerAI", "ohmygame-plugins");
+    assert.equal(releases.length, 125);
+    assert.equal(releases[0]!.tag, "plugin-1@0.1.0");
+    assert.equal(releases[124]!.tag, "plugin-125@0.1.0");
+    assert.deepEqual(requested, [
+      "https://api.github.com/repos/WhiteTowerAI/ohmygame-plugins/releases?per_page=100&page=1",
+      "https://api.github.com/repos/WhiteTowerAI/ohmygame-plugins/releases?per_page=100&page=2",
+    ]);
+  });
+
+  it("packs every official plugin as the index would list it, preserving Discover metadata", async () => {
+    const names = JSON.parse(await readFile(path.join(APP, "plugins/market.json"), "utf8")) as string[];
+    assert.ok(names.length > 0);
+    for (const name of names) {
+      const folder = path.join(APP, "plugins", name);
+      const { archive, version } = await packOfficial(app, folder);
+      const manifestData = JSON.parse(await readFile(path.join(folder, "omg-plugin.json"), "utf8")) as { version: string; about?: unknown; homepage?: string };
+      assert.equal(version, manifestData.version, name);
+      if (name === "taptap-maker") {
+        const verdict = await judgeArchive(app, archive, { owner: "WhiteTowerAI", version, name }, async () => {});
+        assert.ok(verdict.plugin?.about, "taptap-maker should expose about");
+        assert.equal(verdict.plugin?.homepage, manifestData.homepage);
+        assert.ok(verdict.plugin?.try?.length, "taptap-maker should expose try prompts");
+        assert.ok(verdict.plugin?.pages?.length, "taptap-maker should expose pages");
+        assert.ok(verdict.plugin?.skills?.length, "taptap-maker should expose skills");
+        assert.ok(verdict.plugin?.templates?.length, "taptap-maker should expose templates");
+      }
+    }
   });
 });
