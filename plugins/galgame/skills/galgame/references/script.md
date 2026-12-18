@@ -11,6 +11,7 @@ A story is one or more `.gal` files, read in the order `game.json` `"story"` lis
 我: 你经常一个人来这里？
 @look 濑名 player
 @camera zoom=1.15 target=濑名 duration=900
+@act 濑名 fidget strength=0.8
 濑名[shy]: 其实，我有一件事……[wait=400]一直想告诉你。
 ? 我也想听 -> confess { affinity.sena += 10 }
 ? 天快黑了 -> walk_home
@@ -24,7 +25,7 @@ A story is one or more `.gal` files, read in the order `game.json` `"story"` lis
 
 - `name: text` - a character speaks. `name` is the character's `name` in `characters.json`, the same name the text box shows, in their `color`. A line that starts with a word and a colon but no character has that name is narration (the checker warns when the word looks like a mistyped name).
 - `name[expr]: text` - speaks with that expression (it stays until changed). Expressions are `neutral` and the model's or sprite map's own: LivLiv characters have `smile`, `shy`, `angry`, `sad` (and any model-specific expressions).
-- `name[expr, voice=file]: text` - also plays `assets/voice/file.mp3`, switching the character's mouth to real-audio FFT lip-sync.
+- `name[expr, voice=file]: text` - also plays `assets/voice/file.mp3`. With LivLiv Player 0.7.3, Chinese dialogue lines automatically align rounded (`o`/`u`), spread (`i`/`e`) and bilabial (`b`/`p`/`m`/`f`) mouth shapes to the spoken text and audio.
 - `: text` or a line with no speaker - narration.
 - `[wait=300]` inside a line pauses the typing for that many milliseconds.
 
@@ -73,8 +74,9 @@ Settings are `key=value`; a value with spaces goes in quotes. Times are millisec
 | `@weather petals\|rain\|snow\|embers\|off [amount=1]` | falling petals, rain, snow or floating embers |
 | `@show name [pos=center] [expr=…] [fade=350] [zoom=…] [y=…] [fit=…]` | bring a character on stage, looking at the player; `fit=frame\|knee\|whole` frames a full-body character (head and chest, to the knees, all of them; `"fit"` in `characters.json` by default) |
 | `@hide name [fade=300]` | take them off |
-| `@expr name expr` | change expression without a line |
-| `@act name nod\|shake\|tilt\|hop\|shy [strength=1]` | a short move |
+| `@expr name expr [weight=1] [speed=1] [blink=true]` | change expression without a line (`speed`: 0.25–4 transition rate, 0 immediate; `blink=true`: blink across neutral transitions) |
+| `@act name <move> [strength=1]` | play one of 31 short moves (see Moves below) |
+| `@toggle name slot [on\|off]` | switch a LivLiv model's toggle slot (e.g. `glasses`, `hat`) on, off, or flip it |
 | `@look name player\|away\|left\|right\|free\|<other name>` | where they look; `free` lets their eyes wander |
 | `@doze name` / `@doze name off` | they doze off (eyes closed, head nodding), or wake up |
 | `@move name pos=… [duration=500]` | slide to another place |
@@ -91,5 +93,17 @@ Settings are `key=value`; a value with spaces goes in quotes. Times are millisec
 | `@bgs id [fade=800] [volume=1]` / `@bgs stop` | ambient loop |
 | `@se id [volume=1]` | a sound effect |
 | `@wait 500` | pause |
+
+### Character moves (`@act name <move>`)
+
+LivLiv Player 0.7.3 supports 31 moves grouped by emotion:
+
+- **Core**: `nod`, `shake`, `tilt`, `hop`, `shy`
+- **Happy / warm**: `perk`, `lean`, `wink`, `bounce`, `laugh`
+- **Shy / hesitant**: `fidget`, `turnAway`, `lookAway`
+- **Surprised / impact**: `startle`, `gasp`, `blinks`, `flinch`, `tremble`
+- **Sad / quiet**: `droop`, `downcast`, `sigh`, `closeEyes`
+- **Angry / proud / thinking**: `huff`, `glare`, `smug`, `ponder`, `skeptical`, `squint`
+- **Staging / distance**: `bow`, `approach` (steps ~6% closer), `stepBack` (draws back)
 
 Directions run at once and don't wait for each other, so lines written together happen together (`@camera` and `@act` on the same beat). Only lines of dialogue, choices, `@wait` and `@bg … wait` hold the story.

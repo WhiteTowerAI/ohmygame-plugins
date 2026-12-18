@@ -6,6 +6,7 @@ import { readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
+  ACTION_IDS,
   CHARACTER_COMMANDS,
   COMMANDS,
   FITS,
@@ -38,8 +39,8 @@ function inProject(file, what, { allowWrite = false } = {}) {
   return clean;
 }
 
-/** Reads expressions declared inside a .livliv ZIP archive's model.json. */
-function expressionsOf(fullPath) {
+/** Reads expressions and toggle slots declared inside a .livliv ZIP archive's model.json. */
+function modelMetaOf(fullPath) {
   const buf = fs.readFileSync(fullPath);
   let end = buf.length - 22;
   while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
@@ -58,8 +59,11 @@ function expressionsOf(fullPath) {
       const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
       const data = buf.subarray(start, start + size);
       const json = JSON.parse((method === 8 ? zlib.inflateRawSync(data) : data).toString());
-      const list = json.expressions ?? [];
-      return (Array.isArray(list) ? list.map((e) => e.id ?? e.name) : Object.keys(list)).filter(Boolean);
+      const rawExpr = json.expressions ?? (Array.isArray(json.layers) && json.layers.some((l) => l.id === "expr_smile") ? [{ id: "smile" }] : []);
+      const expressions = (Array.isArray(rawExpr) ? rawExpr.map((e) => e.id ?? e.name) : Object.keys(rawExpr)).filter(Boolean);
+      const rawToggles = json.toggles ?? [];
+      const toggles = (Array.isArray(rawToggles) ? rawToggles.map((t) => t.id ?? t.name) : Object.keys(rawToggles)).filter(Boolean);
+      return { expressions, toggles };
     }
     p += 46 + nameLen + extraLen + commentLen;
   }
@@ -126,6 +130,7 @@ function checkGalgameProject(root) {
   const cast = castOf(castFile);
   for (const [name, c] of Object.entries(cast)) {
     c.expressions = [];
+    c.toggleSlots = [];
     if (c.fit && !FITS.includes(c.fit)) error("characters.json", 0, `${name}: there's no framing "${c.fit}" (${FITS.join(", ")})`);
     const sprites = spritesOf(c);
     const spriteEntries = Object.entries(sprites);
@@ -134,7 +139,9 @@ function checkGalgameProject(root) {
       if (!exists(c.model)) error("characters.json", 0, `${name}: model ${c.model} is missing`);
       else {
         try {
-          c.expressions = expressionsOf(path.join(root, c.model));
+          const meta = modelMetaOf(path.join(root, c.model));
+          c.expressions = meta.expressions;
+          c.toggleSlots = meta.toggles;
         } catch (e) {
           error("characters.json", 0, `${name}: ${c.model} ${e.message}`);
         }
@@ -244,8 +251,16 @@ function checkGalgameProject(root) {
         }
         if (s.name === "camera" && s.opts.target && !cast[s.opts.target]) error(s.file, s.line, `"${s.opts.target}" isn't in characters.json`);
         if (s.name === "doze" && s.args[1] && s.args[1] !== "off") error(s.file, s.line, `@doze takes a character and optionally "off", not "${s.args[1]}"`);
-        if (s.name === "act" && !["nod", "shake", "tilt", "hop", "shy"].includes(s.args[1])) {
-          error(s.file, s.line, `there's no action "${s.args[1]}" (nod, shake, tilt, hop, shy)`);
+        if (s.name === "toggle") {
+          const slot = s.args[1];
+          const mode = s.args[2];
+          if (mode && mode !== "on" && mode !== "off") error(s.file, s.line, `@toggle takes a character, a toggle slot, and optionally "on" or "off", not "${mode}"`);
+          if (slot && cast[who]?.model && !cast[who].toggleSlots.includes(slot)) {
+            error(s.file, s.line, cast[who].toggleSlots.length ? `${who} has no toggle "${slot}" (has: ${cast[who].toggleSlots.join(", ")})` : `${who} declares no toggle slots`);
+          }
+        }
+        if (s.name === "act" && s.args[1] && !ACTION_IDS.includes(s.args[1])) {
+          error(s.file, s.line, `there's no action "${s.args[1]}" (${ACTION_IDS.join(", ")})`);
         }
         if (s.name === "bg") checkFile(s, "bg", s.args[0], ".webp");
         if (s.name === "cg") checkFile(s, "cg", s.args[0], ".webp");

@@ -267,13 +267,47 @@ export function splitPauses(text) {
 export const FITS = ["frame", "knee", "whole"];
 /** Where @look can point, besides another character. `free` lets the eyes wander. */
 export const LOOKS = ["player", "front", "away", "left", "right", "free"];
+/** Short moves @act can play on a character (LivLiv Player 0.7.3). */
+export const ACTION_IDS = [
+  "nod",
+  "shake",
+  "tilt",
+  "hop",
+  "shy",
+  "perk",
+  "lean",
+  "fidget",
+  "turnAway",
+  "startle",
+  "blinks",
+  "droop",
+  "downcast",
+  "huff",
+  "glare",
+  "ponder",
+  "bounce",
+  "tremble",
+  "sigh",
+  "bow",
+  "laugh",
+  "lookAway",
+  "approach",
+  "stepBack",
+  "squint",
+  "closeEyes",
+  "wink",
+  "smug",
+  "skeptical",
+  "gasp",
+  "flinch",
+];
 
 // ---------------------------------------------------------------------------
 // Characters go by one name: the one the player reads, the one the script
 // writes (`濑名: ……`, `@show 濑名`).
 
 /** Characters whose commands take a character first. */
-export const CHARACTER_COMMANDS = ["show", "hide", "expr", "act", "look", "move", "doze"];
+export const CHARACTER_COMMANDS = ["show", "hide", "expr", "act", "look", "move", "doze", "toggle"];
 
 /** characters.json's characters by name. */
 export function castOf(file) {
@@ -338,10 +372,11 @@ export const COMMANDS = {
   se: { args: 1, opts: ["volume"] },
   show: { args: 1, opts: ["pos", "expr", "fade", "zoom", "y", "fit"] },
   hide: { args: 1, opts: ["fade"] },
-  expr: { args: 2, opts: [] },
+  expr: { args: 2, opts: ["weight", "speed", "blink"] },
   act: { args: 2, opts: ["strength"] },
   look: { args: 2, opts: [] },
   doze: { args: 1, opts: [] },
+  toggle: { args: 2, opts: [] },
   move: { args: 1, opts: ["pos", "duration"] },
   camera: { args: 0, opts: ["zoom", "target", "duration", "x", "y"] },
   shake: { args: 0, opts: ["strength", "duration"] },

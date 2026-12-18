@@ -82,7 +82,8 @@ const DEFAULT_SCALE = 0.9;
 const DEFAULT_Y = -0.04;
 const DEFAULT_FIT = "knee";
 const TUNING_KEYS = ["breath", "blink", "hair", "turn", "nod", "gaze", "expr", "mouth"];
-const DEFAULT_TUNING = Object.fromEntries(TUNING_KEYS.map((k) => [k, 1]));
+const ALL_TUNING_KEYS = [...TUNING_KEYS, "parts"];
+const DEFAULT_TUNING = Object.fromEntries(ALL_TUNING_KEYS.map((k) => [k, 1]));
 const app = document.getElementById("app");
 
 const h = (tag, attrs = {}, ...children) => {
@@ -666,10 +667,19 @@ async function detachModel(c) {
   render();
 }
 
+async function compileLayeredToLivliv(file, base) {
+  host.request("ui.toast", { message: t.importingLayered(file.name), tone: "success" }).catch(() => {});
+  const { importModel, packLivLiv } = await import("./vendor/livliv-player/import.js");
+  const imported = await importModel(file, { name: base });
+  return packLivLiv(imported);
+}
+
 function pickLocalLivliv({ mode = "add", target, allowImages = false } = {}) {
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = allowImages ? ".livliv,.png,.webp,.jpg,.jpeg" : ".livliv";
+  input.accept = allowImages
+    ? ".livliv,.psd,.k2d,.mbtk,.zip,.png,.webp,.jpg,.jpeg"
+    : ".livliv,.psd,.k2d,.mbtk,.zip";
   input.multiple = allowImages;
   input.addEventListener("change", async () => {
     const files = [...(input.files ?? [])];
@@ -679,6 +689,18 @@ function pickLocalLivliv({ mode = "add", target, allowImages = false } = {}) {
       const base = livliv.name.replace(/\.livliv$/i, "") || "character";
       if (mode === "replace" && target) await replaceModel(target, { blob: livliv, file: base });
       else await addCharacter({ name: base, blob: livliv, file: base });
+      return;
+    }
+    const layered = files.find((f) => /\.(psd|k2d|mbtk|zip)$/i.test(f.name));
+    if (layered) {
+      const base = layered.name.replace(/\.(psd|k2d|mbtk|zip)$/i, "") || "character";
+      try {
+        const packed = await compileLayeredToLivliv(layered, base);
+        if (mode === "replace" && target) await replaceModel(target, { blob: packed, file: base });
+        else await addCharacter({ name: base, blob: packed, file: base });
+      } catch (error) {
+        host.request("ui.toast", { message: t.importLayeredFailed(error?.message ?? String(error)), tone: "warning" }).catch(() => {});
+      }
       return;
     }
     const imgs = files.filter((f) => /\.(png|webp|jpg|jpeg)$/i.test(f.name));
@@ -990,12 +1012,34 @@ function auditionTts(c, btn, { voiceName, pitch, rate, enabled } = {}) {
   }
 }
 
-// Clicking the character pokes what's soft there (ears, cheeks, swaying parts).
+// Clicking or dragging the character pinches soft cheeks (LivLiv 0.7+) or pokes swaying parts.
+let activeTouchPointer = null;
 stageCanvas.addEventListener("pointerdown", (event) => {
-  if (!loaded.info) return;
+  if (!loaded.info || !player) return;
   const [x, y] = player.canvasToModel(event.offsetX, event.offsetY);
+  if (typeof player.touch === "function" && player.touch("down", x, y)) {
+    activeTouchPointer = event.pointerId;
+    stageCanvas.setPointerCapture?.(event.pointerId);
+    stageCanvas.style.cursor = "grabbing";
+    return;
+  }
   player.poke(x, y);
 });
+stageCanvas.addEventListener("pointermove", (event) => {
+  if (activeTouchPointer !== event.pointerId || !loaded.info || !player) return;
+  const [x, y] = player.canvasToModel(event.offsetX, event.offsetY);
+  player.touch?.("move", x, y);
+});
+for (const [evName, phase] of [["pointerup", "up"], ["pointercancel", "cancel"]]) {
+  stageCanvas.addEventListener(evName, (event) => {
+    if (activeTouchPointer !== event.pointerId) return;
+    activeTouchPointer = null;
+    stageCanvas.style.cursor = "";
+    if (!loaded.info || !player) return;
+    const [x, y] = player.canvasToModel(event.offsetX, event.offsetY);
+    player.touch?.(phase, x, y);
+  });
+}
 
 /** What is loaded: the model's path, the player's info, and what model.json adds. */
 let loaded = { model: undefined };
@@ -1039,6 +1083,12 @@ function applyCharacterTuning(c) {
   player.setTuning({ ...DEFAULT_TUNING, ...(c.tuning ?? {}) });
 }
 
+function applyCharacterToggles(c, info = loaded.info) {
+  if (!player?.setToggles || !info?.toggles?.length) return;
+  const defaults = Object.fromEntries(info.toggles.map((slot) => [slot.id, Boolean(slot.defaultOn)]));
+  player.setToggles({ ...defaults, ...(c?.toggles && typeof c.toggles === "object" ? c.toggles : {}) });
+}
+
 function resetPose(c) {
   pose = {
     expr: null,
@@ -1055,7 +1105,10 @@ function resetPose(c) {
   player.setExpression(null);
   player.setAway(false);
   applyLook("player");
-  if (c) applyCharacterFraming(c);
+  if (c) {
+    applyCharacterFraming(c);
+    applyCharacterToggles(c, loaded.info);
+  }
 }
 
 async function exportSnapshot(c, { head = false } = {}) {
@@ -1102,7 +1155,10 @@ function load(c) {
       applyLook("player");
       applyCharacterFraming(c);
       applyCharacterTuning(c);
-      current.extra = describeModel(json);
+      applyCharacterToggles(c, info);
+      const runtimeParts = Array.isArray(info.parts) ? [...new Set(info.parts.map((p) => p.kind).filter(Boolean))] : [];
+      const parsedExtra = describeModel(json);
+      current.extra = { ...parsedExtra, parts: runtimeParts.length ? runtimeParts : parsedExtra.parts };
       current.info = info;
     } catch (error) {
       if (error?.name === "AbortError" || loaded !== current) return;
@@ -1279,9 +1335,33 @@ function applyStageSpriteFraming(c, { scale, y } = {}) {
   activeStageSprite.pos.style.transform = `translate3d(0, ${(-oy * 45).toFixed(2)}%, 0) scale(${z})`;
 }
 
+const STAGE_SPRITE_ACT_ALIAS = {
+  perk: "hop",
+  bounce: "hop",
+  laugh: "hop",
+  lean: "tilt",
+  wink: "tilt",
+  ponder: "tilt",
+  skeptical: "tilt",
+  smug: "tilt",
+  squint: "tilt",
+  closeEyes: "nod",
+  blinks: "nod",
+  bow: "nod",
+  droop: "shy",
+  downcast: "shy",
+  sigh: "shy",
+  fidget: "shy",
+  turnAway: "shake",
+  lookAway: "shake",
+  huff: "shake",
+  glare: "nod",
+};
+
 function playStageSpriteAct(el, name, strength = 1) {
   if (!el) return;
   const s = Math.min(1.5, Math.max(0.25, Number(strength) || 1));
+  const key = STAGE_SPRITE_ACT_ALIAS[name] ?? name;
   const frames = {
     nod: [
       { transform: "translate3d(0,0,0) rotate(0deg)" },
@@ -1310,9 +1390,42 @@ function playStageSpriteAct(el, name, strength = 1) {
       { transform: `translate3d(0,${Math.round(8 * s)}px,0) rotate(${(-3.2 * s).toFixed(2)}deg) scale(${(1 - 0.025 * s).toFixed(3)})` },
       { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
     ],
-  }[name];
+    approach: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${Math.round(6 * s)}px,0) scale(${(1 + 0.045 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    stepBack: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${-Math.round(5 * s)}px,0) scale(${(1 - 0.045 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    startle: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${-Math.round(18 * s)}px,0) scale(${(1 + 0.02 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    gasp: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${-Math.round(14 * s)}px,0) scale(${(1 + 0.02 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    flinch: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(${-Math.round(8 * s)}px,${Math.round(12 * s)}px,0) scale(${(1 - 0.03 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    tremble: [
+      { transform: "translate3d(0,0,0)" },
+      { transform: `translate3d(${-Math.round(5 * s)}px,0,0)` },
+      { transform: `translate3d(${Math.round(5 * s)}px,0,0)` },
+      { transform: `translate3d(${-Math.round(4 * s)}px,0,0)` },
+      { transform: `translate3d(${Math.round(4 * s)}px,0,0)` },
+      { transform: "translate3d(0,0,0)" },
+    ],
+  }[key];
   if (!frames) return;
-  el.animate(frames, { duration: name === "shake" ? 340 : 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  el.animate(frames, { duration: key === "shake" || key === "tremble" ? 340 : 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
 }
 
 function detail(c) {
@@ -1538,7 +1651,8 @@ function stageParts(c, draw) {
 function stagePreviewDock(c, info, draw, entering = false, staticSprites = null) {
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const isStatic = Boolean(staticSprites);
-  const allowedTabs = isStatic ? ["expr", "act"] : Object.keys(t.dockTabs);
+  const hasToggles = Boolean(!isStatic && info?.toggles?.length);
+  const allowedTabs = isStatic ? ["expr", "act"] : Object.keys(t.dockTabs).filter((k) => k !== "toggles" || hasToggles);
   const activeTab = allowedTabs.includes(state.previewTab) ? state.previewTab : allowedTabs[0];
 
   if (!state.dockOpen) {
@@ -1598,6 +1712,58 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
         : [[null, t.neutral], ...info.expressions.map((e) => [e.id, standard[e.id] ?? e.label ?? e.id, e.id.startsWith("x_") ? t.custom : undefined])];
       return choices(exprOptions, pose.expr, syncSpriteExpr, "chips");
     }
+    if (tab === "toggles" && hasToggles) {
+      const box = h("div", { class: "chips" });
+      const refreshToggleButtons = () => {
+        const active = player.toggles ?? {};
+        for (const btn of box.querySelectorAll("button[data-slot]")) {
+          const on = Boolean(active[btn.dataset.slot]);
+          btn.classList.toggle("on", on);
+          btn.setAttribute("aria-pressed", String(on));
+        }
+      };
+      const persistToggles = async () => {
+        const live = state.file?.characters.find((x) => x.name === c.name);
+        if (!live) return;
+        const active = player.toggles ?? {};
+        const overrides = {};
+        for (const slot of info.toggles) {
+          const on = Boolean(active[slot.id]);
+          if (on !== Boolean(slot.defaultOn)) overrides[slot.id] = on;
+        }
+        const next = Object.keys(overrides).length ? overrides : undefined;
+        if (JSON.stringify(next ?? null) === JSON.stringify(live.toggles ?? null)) return;
+        for (const target of [live, c]) {
+          if (next) target.toggles = next;
+          else delete target.toggles;
+        }
+        await writeCast();
+      };
+      for (const slot of info.toggles) {
+        const on = Boolean(player.toggles?.[slot.id] ?? slot.defaultOn);
+        box.append(
+          h(
+            "button",
+            {
+              class: "chip" + (on ? " on" : ""),
+              type: "button",
+              "data-slot": slot.id,
+              "aria-pressed": String(on),
+              title: slot.group ? `${slot.id} (${slot.group})` : slot.id,
+              onclick: () => {
+                const cur = Boolean(player.toggles?.[slot.id]);
+                player.setToggles?.({ [slot.id]: !cur });
+                if (pose.paused) player.resize?.();
+                refreshToggleButtons();
+                persistToggles().catch(() => {});
+              },
+            },
+            slot.label || slot.id,
+          ),
+        );
+      }
+      return box;
+    }
     if (tab === "act") {
       const strengthKeys = Object.keys(t.strengths);
       const strengthVal = h("span", { class: "dock-cycle-val" }, t.strengths[pose.strength] ?? t.strengths.strong);
@@ -1619,6 +1785,27 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
       return h(
         "div",
         { class: "dock-line" },
+        strengthBtn,
+        !isStatic
+          ? h(
+              "button",
+              {
+                class: "btn action-btn",
+                type: "button",
+                onclick: () => {
+                  if (pose.paused) {
+                    pose.paused = false;
+                    player.play();
+                    draw();
+                  }
+                  player.blink();
+                },
+              },
+              h("span", { class: "btn-icon" }, eyeIcon()),
+              h("span", {}, t.blink),
+            )
+          : undefined,
+        h("span", { class: "dock-sep", "aria-hidden": "true" }),
         h(
           "div",
           { class: "buttons" },
@@ -1639,32 +1826,11 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
                   else player.act(id, STRENGTHS[pose.strength] ?? 1);
                 },
               },
-              h("span", { class: "btn-icon" }, actionIconFor(id)),
+              actionIcons[id] ? h("span", { class: "btn-icon" }, actionIcons[id]()) : undefined,
               h("span", {}, label),
             ),
           ),
-          !isStatic
-            ? h(
-                "button",
-                {
-                  class: "btn action-btn",
-                  type: "button",
-                  onclick: () => {
-                    if (pose.paused) {
-                      pose.paused = false;
-                      player.play();
-                      draw();
-                    }
-                    player.blink();
-                  },
-                },
-                h("span", { class: "btn-icon" }, eyeIcon()),
-                h("span", {}, t.blink),
-              )
-            : undefined,
         ),
-        h("span", { class: "dock-sep", "aria-hidden": "true" }),
-        strengthBtn,
       );
     }
     if (tab === "gaze") {
@@ -2368,7 +2534,8 @@ function buildEditorCards(c, info, savedNote, stage) {
 
   const compactTuning = (obj) => {
     const out = {};
-    for (const k of TUNING_KEYS) {
+    for (const k of ALL_TUNING_KEYS) {
+      if (obj[k] === undefined) continue;
       const v = Math.round((Number(obj[k]) || 0) * 10) / 10;
       if (Math.abs(v - 1) > 0.001) out[k] = v;
     }
@@ -2642,9 +2809,11 @@ function buildEditorCards(c, info, savedNote, stage) {
 
   if (isLiveReady) {
     // Card: Motion Feel Tuning (collapsible)
+    const hasSoftParts = Boolean(info.parts?.length || loaded.extra?.parts?.length);
+    const activeTuningKeys = hasSoftParts ? ALL_TUNING_KEYS : TUNING_KEYS;
     const tuningCtrls = new Map();
     const tuningBody = h("div", { class: "sub-panel-body" });
-    for (const key of TUNING_KEYS) {
+    for (const key of activeTuningKeys) {
       const ctrl = sliderRow({
         label: t.tuningNames[key] ?? key,
         min: 0,

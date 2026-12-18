@@ -253,9 +253,33 @@ function hasVisual(info) {
   return Boolean(info?.model || Object.keys(spritesOf(info)).length);
 }
 
+const SPRITE_ACT_ALIAS = {
+  perk: "hop",
+  bounce: "hop",
+  laugh: "hop",
+  lean: "tilt",
+  wink: "tilt",
+  ponder: "tilt",
+  skeptical: "tilt",
+  smug: "tilt",
+  squint: "tilt",
+  closeEyes: "nod",
+  blinks: "nod",
+  bow: "nod",
+  droop: "shy",
+  downcast: "shy",
+  sigh: "shy",
+  fidget: "shy",
+  turnAway: "shake",
+  lookAway: "shake",
+  huff: "shake",
+  glare: "nod",
+};
+
 function playSpriteAct(el, name, strength = 1) {
   if (!el) return;
   const s = clamp(Number(strength) || 1, 0.25, 1.5);
+  const key = SPRITE_ACT_ALIAS[name] ?? name;
   const frames = {
     nod: [
       { transform: "translate3d(0,0,0) rotate(0deg)" },
@@ -284,9 +308,42 @@ function playSpriteAct(el, name, strength = 1) {
       { transform: `translate3d(0,${Math.round(10 * s)}px,0) rotate(${(-3.2 * s).toFixed(2)}deg) scale(${(1 - 0.025 * s).toFixed(3)})` },
       { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
     ],
-  }[name];
+    approach: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${Math.round(8 * s)}px,0) scale(${(1 + 0.045 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    stepBack: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${-Math.round(6 * s)}px,0) scale(${(1 - 0.045 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    startle: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${-Math.round(22 * s)}px,0) scale(${(1 + 0.02 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    gasp: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(0,${-Math.round(18 * s)}px,0) scale(${(1 + 0.02 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    flinch: [
+      { transform: "translate3d(0,0,0) scale(1)" },
+      { transform: `translate3d(${-Math.round(10 * s)}px,${Math.round(16 * s)}px,0) scale(${(1 - 0.03 * s).toFixed(3)})` },
+      { transform: "translate3d(0,0,0) scale(1)" },
+    ],
+    tremble: [
+      { transform: "translate3d(0,0,0)" },
+      { transform: `translate3d(${-Math.round(6 * s)}px,0,0)` },
+      { transform: `translate3d(${Math.round(6 * s)}px,0,0)` },
+      { transform: `translate3d(${-Math.round(5 * s)}px,0,0)` },
+      { transform: `translate3d(${Math.round(5 * s)}px,0,0)` },
+      { transform: "translate3d(0,0,0)" },
+    ],
+  }[key];
   if (!frames) return;
-  el.animate(frames, { duration: name === "shake" ? 340 : 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  el.animate(frames, { duration: key === "shake" || key === "tremble" ? 340 : 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
 }
 
 function createSpriteActor(id, sprites) {
@@ -370,11 +427,13 @@ function createSpriteActor(id, sprites) {
     canvas: wrap,
     player: {
       view,
+      toggles: {},
       setExpression,
       act: (name, strength = 1) => playSpriteAct(anim, name, strength),
       lookAt() {},
       setAway() {},
       setTuning() {},
+      setToggles() {},
     },
     applyView,
     speech,
@@ -471,6 +530,7 @@ async function actor(id) {
     .then((model) => {
       a.model = model;
       if (info.tuning && typeof info.tuning === "object") player.setTuning(info.tuning);
+      if (info.toggles && typeof info.toggles === "object") player.setToggles?.(info.toggles);
     })
     .catch((error) => console.warn(`[galgame] ${id}: can't load ${info.model}`, error));
   actors.set(id, a);
@@ -506,6 +566,8 @@ async function showActor(id, opts = {}, instant = false) {
   placeActor(a, positionX(opts.pos ?? was?.pos), { ...opts, fit });
   const expr = opts.expr ?? was?.expr;
   a.player.setExpression(expr && expr !== "neutral" ? expr : null);
+  const savedToggles = was?.toggles ?? (cast[id]?.toggles && typeof cast[id].toggles === "object" ? cast[id].toggles : undefined);
+  if (savedToggles) a.player.setToggles?.(savedToggles);
   // A saved game brings back where they looked and whether they dozed.
   const gaze = opts.look ?? was?.look ?? "player";
   look(a, gaze);
@@ -514,7 +576,8 @@ async function showActor(id, opts = {}, instant = false) {
   a.canvas.style.transition = instant ? "none" : `opacity ${Number(opts.fade ?? 350)}ms ease`;
   a.canvas.classList.add("shown");
   a.shown = true;
-  state.stage.chars[id] = { pos: opts.pos ?? was?.pos ?? "center", expr: expr ?? null, y: opts.y, zoom: opts.zoom, fit, look: gaze, doze };
+  const activeToggles = a.player.toggles && Object.keys(a.player.toggles).length ? { ...a.player.toggles } : savedToggles;
+  state.stage.chars[id] = { pos: opts.pos ?? was?.pos ?? "center", expr: expr ?? null, y: opts.y, zoom: opts.zoom, fit, look: gaze, doze, ...(activeToggles ? { toggles: activeToggles } : {}) };
 }
 
 function hideActor(id, fade = 300, instant = false) {
@@ -734,7 +797,7 @@ function playSe(id, opts = {}) {
 }
 
 let loneVoice = null;
-function playVoice(who, id) {
+function playVoice(who, id, text) {
   stopVoices();
   if (!audioUnlocked || !id || state.skip) return Promise.resolve();
   const url = asset("voice", id, ".mp3");
@@ -744,7 +807,7 @@ function playVoice(who, id) {
     const done = () => ((waitingVoice = false), resolve());
     if (a?.shown) {
       a.speech.volume = config.voice;
-      a.speech.say(url, { onEnd: done, onFail: done });
+      a.speech.say(url, { ...(text ? { text, lang } : {}), onEnd: done, onFail: done });
     } else {
       loneVoice = new Audio(url);
       loneVoice.volume = config.voice;
@@ -958,7 +1021,12 @@ async function command(step, token) {
     case "expr": {
       const a = actors.get(args[0]);
       if (state.stage.chars[args[0]]) state.stage.chars[args[0]].expr = args[1];
-      a?.player.setExpression(args[1] === "neutral" ? null : args[1]);
+      const weight = opts.weight !== undefined ? Number(opts.weight) : 1;
+      const exprOpts = {
+        ...(opts.speed !== undefined ? { speed: Number(opts.speed) } : {}),
+        ...(opts.blink !== undefined ? { blink: opts.blink !== "false" && opts.blink !== "0" } : {}),
+      };
+      a?.player.setExpression(args[1] === "neutral" ? null : args[1], weight, exprOpts);
       break;
     }
     case "act":
@@ -975,6 +1043,21 @@ async function command(step, token) {
       const on = args[1] !== "off";
       if (state.stage.chars[args[0]]) state.stage.chars[args[0]].doze = on;
       actors.get(args[0])?.player.setAway(on);
+      break;
+    }
+    case "toggle": {
+      const a = actors.get(args[0]);
+      const slot = args[1];
+      if (!slot) break;
+      const cur = a?.player?.toggles?.[slot] ?? state.stage.chars[args[0]]?.toggles?.[slot] ?? false;
+      const on = args[2] === "off" ? false : args[2] === "on" ? true : !cur;
+      a?.player?.setToggles?.({ [slot]: on });
+      if (state.stage.chars[args[0]]) {
+        state.stage.chars[args[0]].toggles = {
+          ...(state.stage.chars[args[0]].toggles ?? {}),
+          ...(a?.player?.toggles ?? { [slot]: on }),
+        };
+      }
       break;
     }
     case "move": {
@@ -1114,7 +1197,7 @@ async function say(step) {
     else if (step.who && step.who !== lastSpeaker) speaker.player.act("nod", 0.38);
   }
   lastSpeaker = step.who ?? "";
-  const voice = step.voice ? playVoice(step.who, step.voice) : speakTts(step.who, plain);
+  const voice = step.voice ? playVoice(step.who, step.voice, plain) : speakTts(step.who, plain);
   await typeText(plain, pauses, speaker?.shown ? speaker : undefined);
   if (state.skip) return setTimeout(() => state.skip && next(), 60);
   if (state.auto) {
@@ -1345,7 +1428,7 @@ function openLog() {
         { class: "gal-log-row" + (entry.choice ? " choice" : "") },
         $("div", { class: "gal-log-name", style: entry.color ? `color:${entry.color}` : undefined }, entry.name),
         $("div", { class: "gal-log-text" }, entry.text),
-        entry.voice ? $("button", { class: "gal-log-voice", type: "button", "aria-label": t.replay, onclick: () => playVoice(entry.who, entry.voice) }, "♪") : undefined,
+        entry.voice ? $("button", { class: "gal-log-voice", type: "button", "aria-label": t.replay, onclick: () => playVoice(entry.who, entry.voice, entry.text) }, "♪") : undefined,
       ),
     ),
   );
