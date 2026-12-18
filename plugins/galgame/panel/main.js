@@ -78,14 +78,13 @@ const defaultDialogueTheme = () => ({ ...DIALOGUE_PRESETS.soft });
 // As the game's @look (engine/game.js): `free` lets the eyes wander; the stage's character stands centre, so "away" is to the right.
 const LOOKS = { player: [0, 0.05], away: [1, -0.3], left: [-1, 0], right: [1, 0] };
 const STRENGTHS = { light: 0.45, medium: 0.75, strong: 1 };
-const EXPR_WEIGHTS = { half: 0.5, soft: 0.75, full: 1 };
 const ACTION_GROUPS = {
-  basic: ["nod", "shake", "tilt", "lean", "closeEyes", "ponder"],
-  happy: ["hop", "perk", "wink", "bounce", "laugh", "smug"],
-  shy: ["shy", "fidget", "turnAway", "lookAway"],
-  surprised: ["startle", "gasp", "blinks", "flinch", "tremble"],
-  sad: ["droop", "downcast", "sigh"],
-  sharp: ["huff", "glare", "skeptical", "squint"],
+  common: ["nod", "shake", "tilt", "hop", "shy", "wink"],
+  happy: ["perk", "bounce", "laugh", "smug", "lean"],
+  shy: ["fidget", "turnAway", "lookAway", "flinch"],
+  surprised: ["startle", "gasp", "blinks", "tremble"],
+  sad: ["droop", "downcast", "sigh", "closeEyes"],
+  sharp: ["huff", "glare", "ponder", "skeptical", "squint"],
   stage: ["bow", "approach", "stepBack"],
 };
 const DEFAULT_SCALE = 0.9;
@@ -94,16 +93,9 @@ const DEFAULT_FIT = "knee";
 const TUNING_KEYS = ["breath", "blink", "hair", "turn", "nod", "gaze", "expr", "mouth"];
 const ALL_TUNING_KEYS = [...TUNING_KEYS, "parts"];
 const DEFAULT_TUNING = Object.fromEntries(ALL_TUNING_KEYS.map((k) => [k, 1]));
-const EFFECT_SLIDER_KEYS = [
-  "shading",
-  "bangsShadow",
-  "relief",
-  "hairWave",
-  "fullBodyWave",
-  "lashBounce",
-  "talkCoupling",
-  "eyeJelly",
-];
+const LEGACY_FACE_SHADER_KEYS = ["shading", "bangsShadow", "relief"];
+const UNIVERSAL_EFFECT_SLIDERS = ["hairWave", "fullBodyWave", "lashBounce", "talkCoupling", "eyeJelly"];
+const EFFECT_SLIDER_KEYS = [...LEGACY_FACE_SHADER_KEYS, ...UNIVERSAL_EFFECT_SLIDERS];
 const EFFECT_KEYS = ["eyeShine", ...EFFECT_SLIDER_KEYS];
 const DEFAULT_EFFECTS = Object.fromEntries(EFFECT_KEYS.map((k) => [k, 0]));
 const app = document.getElementById("app");
@@ -133,7 +125,7 @@ const state = {
   bgMode: "soft", // soft | grid | dark
   showDialogue: false,
   previewTab: "expr", // expr | toggles | act | gaze | mouth
-  actGroup: "all",
+  actGroup: "common",
   dockOpen: true,
   castCollapsed: false,
   openPanels: { framing: true, effects: true, voice: false, tuning: false, dialogueTheme: false },
@@ -1069,7 +1061,6 @@ let loaded = { model: undefined };
 /** The preview's state, reset with each character. */
 let pose = {
   expr: null,
-  exprWeight: "full",
   look: "player",
   doze: false,
   lastAct: null,
@@ -1102,9 +1093,36 @@ function applyCharacterFraming(c) {
   player.view.head = false;
 }
 
-function applyCharacterTuning(c) {
+function sanitizeTuningForExtra(tuning, extra = loaded.extra) {
+  const out = { ...DEFAULT_TUNING, ...DEFAULT_EFFECTS, ...(tuning ?? {}) };
+  if (extra?.legacyFaceCutout) {
+    for (const k of LEGACY_FACE_SHADER_KEYS) out[k] = 0;
+  }
+  if (extra && !extra.hasEyeShine) out.eyeShine = 0;
+  return out;
+}
+
+function applyCharacterTuning(c, extra = loaded.extra) {
   if (!player) return;
-  player.setTuning({ ...DEFAULT_TUNING, ...DEFAULT_EFFECTS, ...(c.tuning ?? {}) });
+  player.setTuning(sanitizeTuningForExtra(c.tuning, extra));
+}
+
+async function stripUnsupportedSavedEffects(c, extra) {
+  if (!extra || !c?.tuning || typeof c.tuning !== "object") return;
+  const blocked = [
+    ...(extra.legacyFaceCutout ? LEGACY_FACE_SHADER_KEYS : []),
+    ...(!extra.hasEyeShine ? ["eyeShine"] : []),
+  ];
+  if (!blocked.some((k) => k in c.tuning)) return;
+  const live = state.file?.characters?.find((x) => x.name === c.name);
+  const cleaned = { ...c.tuning };
+  for (const k of blocked) delete cleaned[k];
+  const next = Object.keys(cleaned).length ? cleaned : undefined;
+  for (const target of [live, c].filter(Boolean)) {
+    if (next) target.tuning = next;
+    else delete target.tuning;
+  }
+  if (live) await writeCast().catch(() => {});
 }
 
 function applyCharacterToggles(c, info = loaded.info) {
@@ -1116,7 +1134,6 @@ function applyCharacterToggles(c, info = loaded.info) {
 function resetPose(c) {
   pose = {
     expr: null,
-    exprWeight: "full",
     look: "player",
     doze: false,
     lastAct: null,
@@ -1160,7 +1177,6 @@ function load(c) {
   loaded = current;
   pose = {
     expr: null,
-    exprWeight: "full",
     look: "player",
     doze: false,
     lastAct: null,
@@ -1174,18 +1190,19 @@ function load(c) {
       const blob = await host.files.read(c.model);
       const [info, json] = await Promise.all([player.load(blob), readModelJson(blob).catch(() => undefined)]);
       if (loaded !== current) return;
+      const runtimeParts = Array.isArray(info.parts) ? [...new Set(info.parts.map((p) => p.kind).filter(Boolean))] : [];
+      const parsedExtra = describeModel(json);
+      current.extra = { ...parsedExtra, parts: runtimeParts.length ? runtimeParts : parsedExtra.parts };
+      current.info = info;
       player.play();
       player.followPointer = false;
       player.onLeave?.();
       player.setAway(false);
       applyLook("player");
       applyCharacterFraming(c);
-      applyCharacterTuning(c);
+      applyCharacterTuning(c, current.extra);
       applyCharacterToggles(c, info);
-      const runtimeParts = Array.isArray(info.parts) ? [...new Set(info.parts.map((p) => p.kind).filter(Boolean))] : [];
-      const parsedExtra = describeModel(json);
-      current.extra = { ...parsedExtra, parts: runtimeParts.length ? runtimeParts : parsedExtra.parts };
-      current.info = info;
+      await stripUnsupportedSavedEffects(c, current.extra);
     } catch (error) {
       if (error?.name === "AbortError" || loaded !== current) return;
       current.error = error?.message ?? String(error);
@@ -1721,7 +1738,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
         row.classList.toggle("active", row.dataset.key === activeKey);
       }
     } else {
-      player.setExpression(id, EXPR_WEIGHTS[pose.exprWeight] ?? 1);
+      player.setExpression(id);
     }
   };
 
@@ -1736,27 +1753,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
               .map((k) => [k, standard[k] ?? k]),
           ]
         : [[null, t.neutral], ...info.expressions.map((e) => [e.id, standard[e.id] ?? e.label ?? e.id, e.id.startsWith("x_") ? t.custom : undefined])];
-      const exprChips = choices(exprOptions, pose.expr, syncSpriteExpr, "chips");
-      if (isStatic) return exprChips;
-      const weightKeys = Object.keys(t.exprWeights);
-      const weightVal = h("span", { class: "dock-cycle-val" }, t.exprWeights[pose.exprWeight] ?? t.exprWeights.full);
-      const weightBtn = h(
-        "button",
-        {
-          class: "btn dock-cycle-btn",
-          type: "button",
-          title: `${t.exprWeight}: ${Object.values(t.exprWeights).join(" / ")} (@expr ${c.name} <expr> weight=...)`,
-          onclick: () => {
-            const idx = weightKeys.indexOf(pose.exprWeight);
-            pose.exprWeight = weightKeys[(idx + 1) % weightKeys.length];
-            weightVal.textContent = t.exprWeights[pose.exprWeight];
-            if (pose.expr) player.setExpression(pose.expr, EXPR_WEIGHTS[pose.exprWeight] ?? 1);
-          },
-        },
-        h("span", { class: "dock-cycle-label" }, t.exprWeight),
-        weightVal,
-      );
-      return h("div", { class: "dock-line" }, weightBtn, h("span", { class: "dock-sep", "aria-hidden": "true" }), exprChips);
+      return choices(exprOptions, pose.expr, syncSpriteExpr, "chips");
     }
     if (tab === "toggles") {
       if (!hasToggles) {
@@ -1847,6 +1844,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
         strengthVal,
       );
       const buttonsBox = h("div", { class: "buttons" });
+      const scrollWrap = h("div", { class: "dock-act-scroll" }, buttonsBox);
       const renderActButtons = () => {
         const entries =
           state.actGroup === "all" || !ACTION_GROUPS[state.actGroup]
@@ -1913,6 +1911,8 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
         h(
           "div",
           { class: "dock-act-toolbar" },
+          filterPills,
+          h("span", { class: "dock-sep", "aria-hidden": "true" }),
           strengthBtn,
           !isStatic
             ? h(
@@ -1933,10 +1933,8 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
                 h("span", {}, t.blink),
               )
             : undefined,
-          h("span", { class: "dock-sep", "aria-hidden": "true" }),
-          filterPills,
         ),
-        buttonsBox,
+        scrollWrap,
       );
     }
     if (tab === "gaze") {
@@ -2619,13 +2617,14 @@ function sliderRow({ label, min, max, step, value, format, onInput, onChange }) 
 function buildEditorCards(c, info, savedNote, stage) {
   let timer;
   let noteTimer;
+  const extra = loaded.model === c.model ? loaded.extra : undefined;
   const draft = {
     persona: c.persona ?? "",
     color: c.color ?? COLORS[0],
     scale: Number.isFinite(Number(c.scale)) ? Number(c.scale) : DEFAULT_SCALE,
     y: Number.isFinite(Number(c.y)) ? Number(c.y) : DEFAULT_Y,
     fit: c.fit ?? DEFAULT_FIT,
-    tuning: { ...DEFAULT_TUNING, ...DEFAULT_EFFECTS, ...(c.tuning ?? {}) },
+    tuning: sanitizeTuningForExtra(c.tuning, extra),
     tts: c.tts !== false,
     ttsVoice: c.ttsVoice ?? "",
     ttsPitch: Number.isFinite(Number(c.ttsPitch)) ? Number(c.ttsPitch) : 1,
@@ -2660,6 +2659,8 @@ function buildEditorCards(c, info, savedNote, stage) {
     }
     for (const k of EFFECT_KEYS) {
       if (obj[k] === undefined) continue;
+      if (extra?.legacyFaceCutout && LEGACY_FACE_SHADER_KEYS.includes(k)) continue;
+      if (extra && !extra.hasEyeShine && k === "eyeShine") continue;
       const raw = Number(obj[k]) || 0;
       const v = k === "eyeShine" ? (raw > 0 ? 1 : 0) : Math.round(raw * 10) / 10;
       if (v > 0.001) out[k] = v;
@@ -2934,26 +2935,37 @@ function buildEditorCards(c, info, savedNote, stage) {
   }
 
   if (isLiveReady) {
-    // Card: LivLiv 0.7 Lighting & Motion Effects
-    const activeEffectSliders = EFFECT_SLIDER_KEYS.filter((k) => k !== "fullBodyWave" || info.fullBody || (draft.tuning.fullBodyWave ?? 0) > 0);
+    // Card: LivLiv 0.7 Motion & Shader Effects (filters out 4.3-only face shaders on legacy 4.1 cutout models)
+    const isLegacyFace = Boolean(extra?.legacyFaceCutout);
+    const canEyeShine = Boolean(extra?.hasEyeShine);
+    const activeEffectSliders = (isLegacyFace ? UNIVERSAL_EFFECT_SLIDERS : EFFECT_SLIDER_KEYS).filter(
+      (k) => k !== "fullBodyWave" || info.fullBody || (draft.tuning.fullBodyWave ?? 0) > 0,
+    );
     const effectCtrls = new Map();
-    const eyeShineOn = (draft.tuning.eyeShine ?? 0) > 0;
-    const eyeShineSwitch = h("omg-switch", { "aria-label": t.effectNames.eyeShine, checked: eyeShineOn });
-    eyeShineSwitch.addEventListener("change", () => {
-      const v = eyeShineSwitch.checked ? 1 : 0;
-      draft.tuning.eyeShine = v;
-      player.setTuning({ eyeShine: v });
-      save(true);
-    });
+    let eyeShineSwitch;
+    if (canEyeShine) {
+      const eyeShineOn = (draft.tuning.eyeShine ?? 0) > 0;
+      eyeShineSwitch = h("omg-switch", { "aria-label": t.effectNames.eyeShine, checked: eyeShineOn });
+      eyeShineSwitch.addEventListener("change", () => {
+        const v = eyeShineSwitch.checked ? 1 : 0;
+        draft.tuning.eyeShine = v;
+        player.setTuning({ eyeShine: v });
+        save(true);
+      });
+    }
 
     const applyEffectBatch = (value) => {
       const patch = {};
       for (const k of EFFECT_KEYS) {
-        const nextVal = value > 0 && k === "fullBodyWave" && !info.fullBody ? 0 : value;
+        const blocked =
+          (k === "fullBodyWave" && !info.fullBody) ||
+          (isLegacyFace && LEGACY_FACE_SHADER_KEYS.includes(k)) ||
+          (k === "eyeShine" && !canEyeShine);
+        const nextVal = value > 0 && blocked ? 0 : value;
         draft.tuning[k] = nextVal;
         patch[k] = nextVal;
       }
-      eyeShineSwitch.checked = patch.eyeShine > 0;
+      if (eyeShineSwitch) eyeShineSwitch.checked = patch.eyeShine > 0;
       for (const [k, ctrl] of effectCtrls) ctrl.setValue(patch[k] ?? 0);
       player.setTuning(patch);
       save(true);
@@ -2986,7 +2998,9 @@ function buildEditorCards(c, info, savedNote, stage) {
           t.effectsDisableAll,
         ),
       ),
-      h("div", { class: "switch-row" }, h("span", { class: "slider-label" }, t.effectNames.eyeShine), eyeShineSwitch),
+      eyeShineSwitch
+        ? h("div", { class: "switch-row" }, h("span", { class: "slider-label" }, t.effectNames.eyeShine), eyeShineSwitch)
+        : undefined,
     );
 
     for (const key of activeEffectSliders) {
@@ -3006,6 +3020,9 @@ function buildEditorCards(c, info, savedNote, stage) {
       });
       effectCtrls.set(key, ctrl);
       effectsBody.append(ctrl.el);
+    }
+    if (isLegacyFace) {
+      effectsBody.append(h("div", { class: "quiet" }, t.effectsLegacyNote));
     }
 
     effectsCard = h(

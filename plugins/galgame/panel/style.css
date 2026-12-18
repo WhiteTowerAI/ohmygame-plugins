@@ -1,12 +1,13 @@
-/* The Characters panel: list | stage (pure preview) | inspector (pure editing).
-   The page itself scrolls: list and stage stay sticky while the inspector
-   scrolls naturally. */
+/* The Characters panel: fixed 3-pane workspace (list | stage | inspector).
+   Each column fills the viewport cleanly so scrolling the inspector never
+   leaves blank space beneath the stage or character list. */
 html,
 body {
   margin: 0;
   padding: 0;
+  height: 100vh;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow: hidden;
   background: var(--color-surface);
 }
 
@@ -14,11 +15,12 @@ body {
   display: grid;
   width: 100%;
   max-width: 100%;
+  height: 100vh;
+  overflow: hidden;
   box-sizing: border-box;
   grid-template-columns: 204px minmax(0, 1fr) minmax(296px, 356px);
   grid-template-areas: "list stage inspector";
-  align-items: start;
-  min-height: 100vh;
+  align-items: stretch;
   transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .panel.cast-collapsed {
@@ -41,10 +43,9 @@ body {
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  height: 100vh;
+  height: 100%;
+  min-height: 0;
   padding: var(--space-3) var(--space-2);
-  position: sticky;
-  top: 0;
   overflow-y: auto;
   border-right: 1px solid var(--color-border);
   box-sizing: border-box;
@@ -354,14 +355,14 @@ body {
 /* The stage (Pure Preview) -------------------------------------------------- */
 
 .stage {
-  position: sticky;
-  top: var(--space-3);
   height: calc(100vh - 2 * var(--space-3));
   min-width: 0;
+  min-height: 0;
   margin: var(--space-3);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-sizing: border-box;
 }
 .stage-viewport {
   position: relative;
@@ -775,15 +776,12 @@ body {
 }
 .dock-body {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   min-width: 0;
-  min-height: 34px;
-  max-height: 164px;
-  padding: 2px 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: thin;
+  min-height: 32px;
+  padding: 1px 0;
+  overflow: hidden;
 }
 .dock-pane {
   width: 100%;
@@ -840,7 +838,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 .dock-act-toolbar {
   display: flex;
@@ -849,6 +847,14 @@ body {
   flex-wrap: wrap;
   gap: 5px;
   max-width: 100%;
+}
+.dock-act-scroll {
+  width: 100%;
+  max-height: 64px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  padding: 1px 0;
 }
 .dock-filter-pills {
   display: inline-flex;
@@ -1028,7 +1034,9 @@ body {
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--space-3);
   border-left: 1px solid var(--color-border);
   box-sizing: border-box;
@@ -1671,7 +1679,7 @@ body {
   .panel,
   .panel.cast-collapsed {
     grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-    grid-template-rows: auto auto;
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas: "list list" "stage inspector";
   }
   .cast-collapse-btn {
@@ -1724,12 +1732,12 @@ body {
   }
 
   .stage {
-    top: 64px;
-    height: calc(100vh - 76px);
+    height: calc(100% - 2 * var(--space-2));
     margin: var(--space-2) 0 var(--space-2) var(--space-2);
   }
   .inspector {
-    min-height: calc(100vh - 56px);
+    height: 100%;
+    min-height: 0;
   }
   .found {
     flex-direction: row;
@@ -1739,15 +1747,17 @@ body {
 }
 /* Narrowest: one column. */
 @media (max-width: 600px) {
+  html,
+  body {
+    height: auto;
+    overflow-y: auto;
+  }
   .panel {
+    height: auto;
+    overflow: visible;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(380px, 56vh) auto;
     grid-template-areas: "list" "stage" "inspector";
-  }
-  .cast-list,
-  .stage {
-    position: relative;
-    top: auto;
   }
   .stage {
     height: auto;
@@ -1758,7 +1768,9 @@ body {
     min-height: 360px;
   }
   .inspector {
+    height: auto;
     min-height: auto;
+    overflow-y: visible;
     border-left: 0;
     border-top: 1px solid var(--color-border);
     padding: var(--space-2);

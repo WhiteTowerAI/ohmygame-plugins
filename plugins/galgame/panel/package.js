@@ -44,7 +44,14 @@ export async function readAvatar(blob) {
   return bytes ? URL.createObjectURL(new Blob([bytes], { type: "image/webp" })) : undefined;
 }
 
-/** What the panel shows about a model beyond the player's ModelInfo: its soft parts. */
+/** What the panel shows about a model beyond the player's ModelInfo: soft parts & v4.1/v4.3 layer capabilities. */
 export function describeModel(model) {
-  return { parts: [...new Set((model?.rig?.parts ?? []).map((part) => part.kind).filter(Boolean))] };
+  const layers = Array.isArray(model?.layers) ? model.layers : [];
+  const legacyFaceCutout = layers.some((l) => /^eye_[LR]_skin$/i.test(l?.id ?? ""));
+  const hasEyeShine = layers.some((l) => /^shine_[LR]$/i.test(l?.role ?? ""));
+  return {
+    parts: [...new Set((model?.rig?.parts ?? []).map((part) => part.kind).filter(Boolean))],
+    legacyFaceCutout,
+    hasEyeShine,
+  };
 }
