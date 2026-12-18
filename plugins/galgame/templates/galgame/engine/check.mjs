@@ -40,9 +40,16 @@ function asset(folder, id, ext) {
   return `assets/${folder}/${id}${/\.[a-z0-9]+$/i.test(id) ? "" : ext}`;
 }
 
-/** The expressions and toggle slots a .livliv package has, read from its model.json. */
+/** The expressions and toggle slots a .livliv package or single-file HTML Live2D player has. */
+const HTML_LIVE2D_EXPRESSIONS = ["normal", "smile", "happy", "shy", "surprised", "sad", "angry", "wink", "closed", "talk"];
 function modelMetaOf(file) {
-  const buf = fs.readFileSync(path.join(root, file));
+  const full = path.join(root, file);
+  if (/\.html?$/i.test(file)) {
+    const html = fs.readFileSync(full, "utf8");
+    if (!/\bL2D\b|gl-canvas/i.test(html)) throw new Error("isn't a recognized HTML Live2D player");
+    return { expressions: [...HTML_LIVE2D_EXPRESSIONS], toggles: [] };
+  }
+  const buf = fs.readFileSync(full);
   let end = buf.length - 22;
   while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
   if (end < 0) throw new Error("isn't a .livliv package (no ZIP directory)");

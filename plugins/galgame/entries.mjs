@@ -1,8 +1,9 @@
 // The Galgame plugin's entries: `omg galgame check` for agents and developers to validate story scripts, characters,
 // variables and assets, plus page-only entries (`agents: false`) used by the Characters and Story panels to read, list,
 // write and clean up project files inside OhMyGame's v3 sandboxed iframe model.
+import crypto from "node:crypto";
 import fs from "node:fs";
-import { readdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
@@ -39,8 +40,14 @@ function inProject(file, what, { allowWrite = false } = {}) {
   return clean;
 }
 
-/** Reads expressions and toggle slots declared inside a .livliv ZIP archive's model.json. */
+/** Reads expressions and toggle slots declared inside a .livliv ZIP archive's model.json or HTML Live2D player. */
+const HTML_LIVE2D_EXPRESSIONS = ["normal", "smile", "happy", "shy", "surprised", "sad", "angry", "wink", "closed", "talk"];
 function modelMetaOf(fullPath) {
+  if (/\.html?$/i.test(fullPath)) {
+    const html = fs.readFileSync(fullPath, "utf8");
+    if (!/\bL2D\b|gl-canvas/i.test(html)) throw new Error("isn't a recognized HTML Live2D player");
+    return { expressions: [...HTML_LIVE2D_EXPRESSIONS], toggles: [] };
+  }
   const buf = fs.readFileSync(fullPath);
   let end = buf.length - 22;
   while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
@@ -471,6 +478,236 @@ export default [
       }
       await rm(targetReal, { force: true });
       return { text: `Removed ${clean}`, files: [path.join(host.project, clean)] };
+    },
+  },
+  {
+    name: "user_library_list",
+    agents: false,
+    summary: "List the current user's private saved character templates",
+    risk: "read",
+    input: { type: "object", properties: {} },
+    async run(_input, host) {
+      if (!host.data) return { text: "No user library folder.", data: { characters: [] } };
+      const libDir = path.join(host.data, "user-characters");
+      const indexPath = path.join(libDir, "index.json");
+      let list = [];
+      try {
+        const parsed = JSON.parse(await readFile(indexPath, "utf8"));
+        if (Array.isArray(parsed?.characters)) list = parsed.characters;
+      } catch {
+        return { text: "0 saved user characters", data: { characters: [] } };
+      }
+      const out = [];
+      for (const item of list) {
+        if (!item || typeof item.id !== "string") continue;
+        let thumbDataUrl = "";
+        const thumbName = item.thumbFile || item.spriteFiles?.default || Object.values(item.spriteFiles ?? {})[0];
+        if (thumbName) {
+          const thumbPath = path.join(libDir, "files", item.id, path.basename(thumbName));
+          try {
+            const buf = await readFile(thumbPath);
+            const ext = path.extname(thumbPath).toLowerCase();
+            const mime = ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/webp";
+            thumbDataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+          } catch {}
+        }
+        out.push({ ...item, thumbDataUrl });
+      }
+      return { text: `${out.length} saved user characters`, data: { characters: out } };
+    },
+  },
+  {
+    name: "user_library_save",
+    agents: false,
+    summary: "Save a project character into the current user's private template library",
+    risk: "write",
+    scope: "project",
+    input: {
+      type: "object",
+      required: ["character"],
+      properties: {
+        character: { type: "object" },
+        thumbDataUrl: { type: "string" },
+      },
+    },
+    async run(input, host) {
+      if (!host.data) throw new Error("User plugin data directory is unavailable.");
+      const c = input.character ?? {};
+      const name = String(c.name ?? "").trim();
+      if (!name) throw new Error("Character needs a name.");
+      const libDir = path.join(host.data, "user-characters");
+      const filesRoot = path.join(libDir, "files");
+      await mkdir(filesRoot, { recursive: true });
+      const id = `u_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
+      const itemDir = path.join(filesRoot, id);
+      await mkdir(itemDir, { recursive: true });
+
+      const rootReal = host.project ? await realpath(host.project) : "";
+      let kind = "text";
+      let modelFile;
+      let spriteFiles;
+
+      if (typeof c.model === "string" && c.model.trim() && rootReal) {
+        const clean = inProject(c.model, "model");
+        const srcReal = await realpath(path.join(rootReal, clean)).catch(() => undefined);
+        if (!srcReal || !srcReal.startsWith(`${rootReal}${path.sep}`)) {
+          throw new Error(`Model file not found: ${clean}`);
+        }
+        const ext = (path.extname(srcReal) || ".livliv").toLowerCase();
+        modelFile = `model${ext}`;
+        await copyFile(srcReal, path.join(itemDir, modelFile));
+        kind = /\.html?$/i.test(ext) ? "html" : "livliv";
+      } else {
+        const sprites = spritesOf(c);
+        const entries = Object.entries(sprites);
+        if (entries.length && rootReal) {
+          spriteFiles = {};
+          let idx = 0;
+          for (const [k, rel] of entries) {
+            const clean = inProject(rel, "sprite");
+            const srcReal = await realpath(path.join(rootReal, clean)).catch(() => undefined);
+            if (!srcReal || !srcReal.startsWith(`${rootReal}${path.sep}`)) continue;
+            const ext = (path.extname(srcReal) || ".png").toLowerCase();
+            const safeKey = String(k).replace(/[^a-zA-Z0-9_-]/g, "_") || `s${idx}`;
+            const destName = `${idx++}_${safeKey}${ext}`;
+            await copyFile(srcReal, path.join(itemDir, destName));
+            spriteFiles[k] = destName;
+          }
+          if (Object.keys(spriteFiles).length) kind = "sprites";
+          else spriteFiles = undefined;
+        }
+      }
+
+      let thumbFile;
+      if (typeof input.thumbDataUrl === "string" && input.thumbDataUrl.startsWith("data:image/")) {
+        const m = input.thumbDataUrl.match(/^data:image\/(webp|png|jpeg|jpg);base64,(.+)$/i);
+        if (m) {
+          const ext = m[1].toLowerCase() === "jpeg" ? "jpg" : m[1].toLowerCase();
+          thumbFile = `thumb.${ext}`;
+          await writeFile(path.join(itemDir, thumbFile), Buffer.from(m[2], "base64"));
+        }
+      }
+
+      const entry = {
+        id,
+        name,
+        kind,
+        ...(modelFile ? { modelFile } : {}),
+        ...(spriteFiles ? { spriteFiles } : {}),
+        ...(thumbFile ? { thumbFile } : {}),
+        color: c.color || "",
+        persona: c.persona || "",
+        ...(c.scale !== undefined ? { scale: c.scale } : {}),
+        ...(c.y !== undefined ? { y: c.y } : {}),
+        ...(c.fit ? { fit: c.fit } : {}),
+        ...(c.tuning && typeof c.tuning === "object" ? { tuning: c.tuning } : {}),
+        ...(c.toggles && typeof c.toggles === "object" ? { toggles: c.toggles } : {}),
+        ...(c.tts === false ? { tts: false } : {}),
+        ...(c.ttsVoice ? { ttsVoice: c.ttsVoice } : {}),
+        ...(c.ttsPitch !== undefined ? { ttsPitch: c.ttsPitch } : {}),
+        ...(c.ttsRate !== undefined ? { ttsRate: c.ttsRate } : {}),
+        ...(c.live2d && typeof c.live2d === "object" ? { live2d: c.live2d } : {}),
+        savedAt: new Date().toISOString(),
+      };
+
+      const indexPath = path.join(libDir, "index.json");
+      let list = [];
+      try {
+        const parsed = JSON.parse(await readFile(indexPath, "utf8"));
+        if (Array.isArray(parsed?.characters)) list = parsed.characters;
+      } catch {}
+      list.unshift(entry);
+      await writeFile(indexPath, `${JSON.stringify({ characters: list }, null, 2)}\n`, "utf8");
+      return { text: `Saved ${name} to personal character library`, data: { character: entry } };
+    },
+  },
+  {
+    name: "user_library_apply",
+    agents: false,
+    summary: "Copy a character from the user's private library into the current project",
+    risk: "write",
+    scope: "project",
+    input: {
+      type: "object",
+      required: ["id"],
+      properties: {
+        id: { type: "string", minLength: 1 },
+        fileBase: { type: "string" },
+      },
+    },
+    async run(input, host) {
+      if (!host.data || !host.project) throw new Error("Project or user library is unavailable.");
+      const id = String(input.id ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
+      const libDir = path.join(host.data, "user-characters");
+      const indexPath = path.join(libDir, "index.json");
+      const parsed = JSON.parse(await readFile(indexPath, "utf8"));
+      const item = (parsed?.characters ?? []).find((x) => x.id === id);
+      if (!item) throw new Error(`Saved character not found: ${id}`);
+
+      const itemDir = path.join(libDir, "files", id);
+      const baseClean = String(input.fileBase || item.name || id).replace(/[^a-zA-Z0-9_-]/g, "") || "character";
+      const writtenFiles = [];
+      let model;
+      let sprites;
+
+      if (item.modelFile) {
+        const ext = (path.extname(item.modelFile) || ".livliv").toLowerCase();
+        const src = path.join(itemDir, path.basename(item.modelFile));
+        const bytes = await readFile(src);
+        let n = 1;
+        let rel = `characters/${baseClean}${ext}`;
+        while (fs.existsSync(path.join(host.project, rel))) rel = `characters/${baseClean}${++n}${ext}`;
+        writtenFiles.push(await host.write(rel, bytes));
+        model = rel;
+      } else if (item.spriteFiles && typeof item.spriteFiles === "object") {
+        sprites = {};
+        for (const [key, fname] of Object.entries(item.spriteFiles)) {
+          const ext = (path.extname(fname) || ".png").toLowerCase();
+          const safeKey = String(key).replace(/[^a-zA-Z0-9_-]/g, "") || "img";
+          const bytes = await readFile(path.join(itemDir, path.basename(fname)));
+          let n = 1;
+          let rel = `characters/sprites/${baseClean}_${safeKey}${ext}`;
+          while (fs.existsSync(path.join(host.project, rel))) rel = `characters/sprites/${baseClean}_${safeKey}${++n}${ext}`;
+          writtenFiles.push(await host.write(rel, bytes));
+          sprites[key] = rel;
+        }
+      }
+
+      return {
+        text: `Applied ${item.name} from personal character library`,
+        data: { character: item, model, sprites },
+        files: writtenFiles,
+      };
+    },
+  },
+  {
+    name: "user_library_delete",
+    agents: false,
+    summary: "Delete a character from the current user's private template library",
+    risk: "write",
+    input: {
+      type: "object",
+      required: ["id"],
+      properties: {
+        id: { type: "string", minLength: 1 },
+      },
+    },
+    async run(input, host) {
+      if (!host.data) return { text: "No user library folder." };
+      const id = String(input.id ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
+      const libDir = path.join(host.data, "user-characters");
+      const indexPath = path.join(libDir, "index.json");
+      let list = [];
+      try {
+        const parsed = JSON.parse(await readFile(indexPath, "utf8"));
+        if (Array.isArray(parsed?.characters)) list = parsed.characters;
+      } catch {
+        return { text: "User library empty." };
+      }
+      const next = list.filter((x) => x.id !== id);
+      await writeFile(indexPath, `${JSON.stringify({ characters: next }, null, 2)}\n`, "utf8");
+      await rm(path.join(libDir, "files", id), { recursive: true, force: true });
+      return { text: `Removed ${id} from personal character library` };
     },
   },
 ];

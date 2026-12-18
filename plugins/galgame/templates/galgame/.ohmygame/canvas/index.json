@@ -2,8 +2,9 @@
   "version": 1,
   "boards": [
     {
-      "id": "witch-trial-media",
-      "name": "魔女审判 · 背景生图与配音工作台"
+      "id": "suzu-no-ne-media",
+      "name": "同一屋檐下，铃铛声响 · 场景与音频素材"
     }
-  ]
+  ],
+  "documents": []
 }

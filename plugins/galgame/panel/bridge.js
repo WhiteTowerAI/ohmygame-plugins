@@ -1,14 +1,88 @@
 // Shared v3 host adapter for the Galgame Characters and Story panels.
-// Uses `window.omg` (injected by `/_ohmygame/ui/1/index.js`), native `<omg-dialog>` confirmation modals,
-// and lightweight in-panel toasts so both panels run cleanly inside OhMyGame's originless sandboxed iframe.
+// Communicates directly with OhMyGame's sandboxed iframe host via `parent.postMessage`
+// (`{ omg: "call" | "file" | "copy" | "state" | "subscribe" }`), with `globalThis.omg` fallback
+// if a host injects it directly.
 
-async function waitOmg() {
-  if (globalThis.omg) return globalThis.omg;
-  for (let i = 0; i < 100; i++) {
-    await new Promise((r) => setTimeout(r, 10));
-    if (globalThis.omg) return globalThis.omg;
-  }
-  throw new Error("OhMyGame UI bridge (window.omg) is not loaded.");
+function createPostMessageOmg() {
+  let asked = 0;
+  const waiting = new Map();
+  const subscribers = new Map(); // listener -> Set<eventType>
+
+  const syncSubscriptions = () => {
+    const events = new Set();
+    for (const set of subscribers.values()) {
+      for (const ev of set) events.add(ev);
+    }
+    parent.postMessage({ omg: "subscribe", events: [...events] }, "*");
+  };
+
+  addEventListener("message", (event) => {
+    const reply = event.data;
+    if (!reply || typeof reply !== "object") return;
+    if (event.source !== parent) return;
+    if (reply.omg === "event") {
+      for (const [handler, set] of subscribers) {
+        if (set.has(reply.type)) {
+          try {
+            handler({ type: reply.type, data: reply.data });
+          } catch {}
+        }
+      }
+      return;
+    }
+    if (typeof reply.id !== "string" || !waiting.has(reply.id)) return;
+    if (reply.omg === "progress") return;
+    const { resolve, reject } = waiting.get(reply.id);
+    waiting.delete(reply.id);
+    if (reply.omg === "result") resolve(reply.result);
+    else reject(new Error(reply.message ?? "Host request failed"));
+  });
+
+  const request = (omg, body) =>
+    new Promise((resolve, reject) => {
+      const id = `galgame-${++asked}`;
+      waiting.set(id, { resolve, reject });
+      parent.postMessage({ omg, id, ...body }, "*");
+    });
+
+  return {
+    call(entry, input = {}) {
+      return request("call", { entry, input });
+    },
+    file(path) {
+      return request("file", { path });
+    },
+    copy(payload = {}) {
+      return request("copy", payload);
+    },
+    state(summary = "", state = undefined) {
+      parent.postMessage(
+        {
+          omg: "state",
+          ...(summary ? { summary: String(summary) } : {}),
+          ...(state !== undefined ? { state } : {}),
+        },
+        "*",
+      );
+    },
+    subscribe(events, handler) {
+      const list = Array.isArray(events) ? events.filter((e) => typeof e === "string" && e) : [];
+      if (!list.length || typeof handler !== "function") return () => {};
+      subscribers.set(handler, new Set(list));
+      syncSubscriptions();
+      return () => {
+        subscribers.delete(handler);
+        syncSubscriptions();
+      };
+    },
+  };
+}
+
+let cachedOmg;
+function getOmg() {
+  if (globalThis.omg && typeof globalThis.omg.call === "function") return globalThis.omg;
+  if (!cachedOmg) cachedOmg = createPostMessageOmg();
+  return cachedOmg;
 }
 
 function detectLocale() {
@@ -112,7 +186,7 @@ function confirmDialog({ title, message, confirmLabel, cancelLabel, locale }) {
 }
 
 export async function connect() {
-  const omg = await waitOmg();
+  const omg = getOmg();
   const locale = detectLocale();
   return {
     locale,
@@ -149,6 +223,23 @@ export async function connect() {
       const res = await omg.call("galgame_panel_write", { path: fileName, base64, saveMedia: true });
       await omg.copy({ imageUrl: dataUrl }).catch(() => {});
       return res?.data?.savedPath ?? fileName;
+    },
+    userLibrary: {
+      async list() {
+        const res = await omg.call("galgame_user_library_list", {});
+        return Array.isArray(res?.data?.characters) ? res.data.characters : [];
+      },
+      async save(character, thumbDataUrl = "") {
+        const res = await omg.call("galgame_user_library_save", { character, ...(thumbDataUrl ? { thumbDataUrl } : {}) });
+        return res?.data?.character;
+      },
+      async apply(id, fileBase = "") {
+        const res = await omg.call("galgame_user_library_apply", { id, ...(fileBase ? { fileBase } : {}) });
+        return res?.data ?? {};
+      },
+      async remove(id) {
+        await omg.call("galgame_user_library_delete", { id });
+      },
     },
     async request(method, params = {}) {
       if (method === "ui.toast") {

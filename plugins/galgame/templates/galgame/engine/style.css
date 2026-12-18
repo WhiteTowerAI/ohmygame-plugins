@@ -188,6 +188,34 @@ body {
   }
 }
 
+/* Single-file HTML Live2D actors */
+.gal-l2d {
+  overflow: visible;
+  z-index: var(--l2d-z, 2);
+}
+.gal-l2d.speaking {
+  z-index: 6;
+}
+.gal-l2d-pos {
+  position: absolute;
+  transform-origin: 50% 80%;
+  will-change: left, top, transform;
+}
+.gal-l2d-anim {
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+.gal-l2d-crop {
+  position: relative;
+  overflow: hidden;
+}
+.gal-l2d-frame {
+  position: absolute;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
 /* Light: a filter over the characters and a coloured wash over the whole stage. */
 .gal-tint {
   position: absolute;
@@ -334,6 +362,18 @@ body {
   white-space: pre-wrap;
   text-shadow: var(--gal-text-shadow);
 }
+.gal-text-sub {
+  margin-top: 8px;
+  font-size: calc(var(--gal-text-size) * 0.74);
+  line-height: 1.55;
+  letter-spacing: 0.02em;
+  color: var(--gal-muted);
+  white-space: pre-wrap;
+  text-shadow: var(--gal-text-shadow);
+}
+.gal-text-sub.empty {
+  display: none;
+}
 .gal-box.narration .gal-text {
   color: var(--gal-narration);
 }
@@ -435,6 +475,13 @@ body {
 .gal-choice:active {
   transform: scale(0.99);
 }
+.gal-choice-sub {
+  display: block;
+  margin-top: 6px;
+  font-size: 24px;
+  color: var(--gal-muted);
+  letter-spacing: 0.04em;
+}
 
 /* Top-left HUD: scene place, countdown clock, and clickable evidence counter */
 .gal-hud {
@@ -509,6 +556,27 @@ body {
 }
 .gal-hud-clues.empty {
   display: none;
+}
+
+/* Segmented language selector inside Settings */
+.gal-lang-seg {
+  display: inline-flex;
+  gap: 8px;
+}
+.gal-lang-btn {
+  font: inherit;
+  font-size: 24px;
+  color: var(--gal-muted);
+  background: var(--gal-hover);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 999px;
+  padding: 8px 22px;
+  cursor: pointer;
+}
+.gal-lang-btn.on {
+  color: var(--gal-name-text);
+  background: var(--gal-accent);
+  border-color: transparent;
 }
 
 /* Picture-in-picture evidence / detail close-up frame */

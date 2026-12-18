@@ -1,32 +1,33 @@
 {
-  "id": "witch-trial",
-  "title": "钟楼结界的魔女审判",
-  "subtitle": "WITCH TRIAL OF THE CLOCKTOWER",
-  "titleBadge": "23:55 · 白鸦钟楼",
-  "language": "auto",
+  "id": "suzu-no-ne",
+  "title": "ひとつ屋根の下、鈴の音",
+  "subtitle": "同一屋檐下，铃铛声响",
+  "titleBadge": "OhMyGame Visual Novel Demo",
+  "titleLayout": "japanese-plaque",
+  "titleLines": [
+    "ひとつ屋根の下、",
+    "鈴の音"
+  ],
+  "titleSeal": "鈴",
+  "language": "zh-CN",
   "orientation": "landscape",
+  "start": "scene_01_kitchen",
+  "titleBackground": "shrine_dusk",
+  "titleLight": "day",
+  "titleWeather": "petals",
+  "titleMusic": "BGM-title.ogg",
   "story": [
     "story/prologue.gal",
-    "story/investigation.gal",
-    "story/trial.gal",
+    "story/shrine.gal",
+    "story/street.gal",
     "story/endings.gal"
   ],
-  "start": "awakening",
+  "i18n": "story/i18n.json",
   "vars": {
-    "clues": 0,
-    "clue.shards": false,
-    "clue.frost": false,
-    "clue.watch": false,
-    "clue.pact": false,
-    "trust.emma": 0,
-    "trust.lilith": 0,
-    "trial.strikes": 0
+    "gift": ""
   },
-  "titleBackground": "courtroom",
-  "titleLight": "night",
-  "titleWeather": "embers",
-  "titleMusic": "clocktower_box.mp3",
   "credits": [
-    "角色：LivLiv（livliv.ai）"
+    "《ひとつ屋根の下、鈴の音》",
+    "OhMyGame Galgame 示例模板"
   ]
 }

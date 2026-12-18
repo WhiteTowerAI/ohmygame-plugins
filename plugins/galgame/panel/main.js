@@ -214,6 +214,9 @@ const state = {
   openPanels: { framing: true, effects: true, voice: false, tuning: false, dialogueTheme: false },
 };
 
+const isHtmlModel = (m) => Boolean(m && /\.html?$/i.test(m));
+const HTML_L2D_EMBED_HEAD = `<style>html,body{margin:0!important;padding:0!important;background:transparent!important;overflow:hidden!important}.top-bar,.side-panel,.stage-hint,.stage-glow,.stage-tint,.loading-overlay,#overlay-canvas,#bg,#toolbar,#info,#hud,#controls,.toolbar,.hud{display:none!important}.app-shell,.workspace,.stage-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important}canvas#gl-canvas{display:block!important;width:100vw!important;height:100vh!important;background:transparent!important}</style><script>addEventListener("message",function(e){var d=e.data;if(!d||d.galL2d!==1)return;var api=window.L2D;if(api&&typeof api[d.method]==="function")try{api[d.method].apply(api,d.args||[]);}catch(_){}});</script>`;
+
 // ---------------------------------------------------------------------------
 // Icons
 
@@ -311,7 +314,7 @@ async function read() {
     const entries = await host.files.list("characters");
     state.found = entries
       .map((e) => (typeof e === "string" ? e : e.path ?? e.name))
-      .filter((p) => /\.livliv$/i.test(p))
+      .filter((p) => /\.(livliv|html?)$/i.test(p))
       .map((p) => (p.startsWith("characters/") ? p : `characters/${p}`))
       .filter((p) => !listed.has(p));
   } catch {
@@ -505,12 +508,13 @@ function uniqueName(name) {
 }
 
 /** A model file in characters/ no other character uses: characters/sena.livliv, sena2.livliv… */
-function modelPath(base) {
+function modelPath(base, ext = "livliv") {
   const clean = String(base || "character").replace(/[^a-zA-Z0-9_-]/g, "") || "character";
+  const safeExt = String(ext || "livliv").replace(/^\./, "").toLowerCase() || "livliv";
   const taken = new Set([...(state.file?.characters ?? []).map((c) => c.model), ...state.found]);
   let n = 2;
-  let path = `characters/${clean}.livliv`;
-  while (taken.has(path)) path = `characters/${clean}${n++}.livliv`;
+  let path = `characters/${clean}.${safeExt}`;
+  while (taken.has(path)) path = `characters/${clean}${n++}.${safeExt}`;
   return path;
 }
 
@@ -624,17 +628,21 @@ function spriteFilePath(charName, key, ext) {
   return path;
 }
 
-async function addCharacter({ name: wanted, model, blob, file }) {
+async function addCharacter({ name: wanted, model, blob, file, ext = "livliv", color, persona, ttsVoice, ttsPitch, ttsRate, live2d }) {
   if (!state.file) state.file = { characters: [] };
   const name = uniqueName(wanted);
   let path = model;
   if (blob) {
-    path = modelPath(file);
+    path = modelPath(file, ext);
     state.ownWriteAt = Date.now();
     await host.files.write(path, blob);
   }
-  const entry = { name, color: nextColor(), persona: "" };
+  const entry = { name, color: color || nextColor(), persona: persona || "" };
   if (path) entry.model = path;
+  if (ttsVoice) entry.ttsVoice = ttsVoice;
+  if (Number.isFinite(Number(ttsPitch))) entry.ttsPitch = Number(ttsPitch);
+  if (Number.isFinite(Number(ttsRate))) entry.ttsRate = Number(ttsRate);
+  if (live2d && typeof live2d === "object") entry.live2d = structuredClone(live2d);
   state.file.characters.push(entry);
   await writeCast();
   state.selected = name;
@@ -719,15 +727,22 @@ async function importSpritesFor(c, files) {
   host.request("ui.toast", { message: t.spriteAdded(list.length), tone: "success" }).catch(() => {});
 }
 
-async function replaceModel(c, { blob, file }) {
+async function replaceModel(c, { blob, file, ext = "livliv", live2d }) {
   const live = state.file?.characters.find((x) => x.name === c.name);
   if (!live) return;
   const oldAssets = [live.model, ...Object.values(spritesOf(live))];
-  const newPath = modelPath(file);
+  const newPath = modelPath(file, ext);
   state.ownWriteAt = Date.now();
   await host.files.write(newPath, blob);
   live.model = newPath;
   c.model = newPath;
+  if (live2d && typeof live2d === "object") {
+    live.live2d = structuredClone(live2d);
+    c.live2d = structuredClone(live2d);
+  } else if (ext !== "html") {
+    delete live.live2d;
+    delete c.live2d;
+  }
   delete live.sprite;
   delete live.sprites;
   delete c.sprite;
@@ -783,6 +798,20 @@ async function compileLayeredToLivliv(file, base, { silent = false } = {}) {
 async function handleImportedFiles(rawFiles, { mode = "add", target, allowImages = true } = {}) {
   const files = [...(rawFiles ?? [])];
   if (!files.length) return;
+
+  const htmlModel = files.find((f) => /\.html?$/i.test(f.name));
+  if (htmlModel) {
+    const text = await htmlModel.text().catch(() => "");
+    if (!/gl-canvas|window\.L2D|L2D_CONFIG/i.test(text)) {
+      host.request("ui.toast", { message: t.unsupportedImportFile, tone: "warning" }).catch(() => {});
+      return;
+    }
+    const base = htmlModel.name.replace(/\.html?$/i, "") || "character";
+    const displayName = base.replace(/_live2d$/i, "") || base;
+    if (mode === "replace" && target) await replaceModel(target, { blob: htmlModel, file: base, ext: "html" });
+    else await addCharacter({ name: sanitizeExprKey(displayName) || base, blob: htmlModel, file: base, ext: "html" });
+    return;
+  }
 
   const livliv = files.find((f) => /\.livliv$/i.test(f.name));
   if (livliv) {
@@ -922,8 +951,14 @@ async function renameCharacter(live, name) {
 // Portraits for the list, read from each package once.
 
 const avatars = new Map(); // model path → Promise<object URL | undefined>
+const HTML_PRESET_THUMBS = { fox_v3: "fox_v3", koharu: "koharu", mameta: "mameta", haku: "haku", osuzu: "osuzu" };
 
 function avatarFor(model) {
+  if (isHtmlModel(model)) {
+    const stem = String(model).split("/").pop().replace(/_live2d\.html?$/i, "").replace(/\.html?$/i, "").replace(/\d+$/, "");
+    const match = HTML_PRESET_THUMBS[stem] ?? Object.keys(HTML_PRESET_THUMBS).find((k) => stem.startsWith(k));
+    return Promise.resolve(match ? new URL(`../assets/characters/${match}.webp`, import.meta.url).href : undefined);
+  }
   if (!avatars.has(model)) {
     avatars.set(
       model,
@@ -1481,7 +1516,7 @@ function foundRows() {
     { class: "found" },
     h("div", { class: "group-label" }, t.found),
     ...state.found.map((p) => {
-      const base = p.split("/").pop().replace(/\.livliv$/i, "");
+      const base = p.split("/").pop().replace(/\.(livliv|html?)$/i, "");
       return h(
         "div",
         { class: "found-row" },
@@ -1606,7 +1641,7 @@ function detail(c) {
     inspector.replaceChildren(...inspectorParts(c, stage, draw));
     if (prevScroll > 0) inspector.scrollTop = prevScroll;
   };
-  if (c.model && player && (loaded.model !== c.model || !loaded.info)) load(c)?.then(() => loaded.model === c.model && draw());
+  if (c.model && !isHtmlModel(c.model) && player && (loaded.model !== c.model || !loaded.info)) load(c)?.then(() => loaded.model === c.model && draw());
   draw();
   return [stage, inspector];
 }
@@ -1709,6 +1744,194 @@ function stageParts(c, draw) {
     const dock = stagePreviewDock(c, null, draw, false, sprites);
     const viewport = attachStageDrop(h("div", { class: "stage-viewport" }, wrap, toolbar, buildDialogueOverlay()));
     return [viewport, dock].filter(Boolean);
+  }
+
+  // Single-file HTML Live2D player mode (*_live2d.html)
+  if (isHtmlModel(c.model)) {
+    const iframe = h("iframe", { class: "stage-l2d-frame", allowtransparency: "true", title: c.name });
+    const note = h("div", { class: "stage-note" }, t.loading);
+    const sendL2d = (method, ...args) => {
+      try {
+        const api = iframe.contentWindow?.L2D;
+        if (api && typeof api[method] === "function") {
+          api[method](...args);
+          return;
+        }
+      } catch {}
+      try {
+        iframe.contentWindow?.postMessage({ galL2d: 1, method, args }, "*");
+      } catch {}
+    };
+    iframe.addEventListener("load", () => {
+      note.remove();
+      if (c.live2d?.tintBias) sendL2d("setTintBias", ...c.live2d.tintBias);
+      sendL2d("setTimeOfDay", 0);
+      if (c.live2d?.defaultExpr) sendL2d("setExpression", c.live2d.defaultExpr);
+    });
+    host.files
+      .read(c.model)
+      .then((blob) => blob.text())
+      .then((html) => {
+        if (!iframe.isConnected) return;
+        const injected = /<\/head>/i.test(html)
+          ? html.replace(/<\/head>/i, `${HTML_L2D_EMBED_HEAD}</head>`)
+          : `${HTML_L2D_EMBED_HEAD}${html}`;
+        iframe.srcdoc = injected;
+      })
+      .catch((err) => {
+        if (note.isConnected) note.textContent = t.loadFailed(err?.message ?? String(err));
+      });
+
+    const toolbar = h(
+      "div",
+      { class: "stage-bar", role: "toolbar", "aria-label": t.bgLabel },
+      bgSegment(),
+      h("span", { class: "stage-divider", "aria-hidden": "true" }),
+      iconBtn(dialogueIcon(), t.dialoguePreview, state.showDialogue, () => {
+        state.showDialogue = !state.showDialogue;
+        draw();
+      }),
+      iconBtn(resetIcon(), t.resetPose, undefined, () => {
+        pose.expr = null;
+        sendL2d("setTimeOfDay", 0);
+        sendL2d("setExpression", c.live2d?.defaultExpr || "normal");
+        draw();
+      }),
+    );
+
+    const isZh = locale === "zh-CN";
+    const l2dExprs = [
+      ["normal", t.neutral],
+      ["smile", standard.smile ?? (isZh ? "微笑" : "Smile")],
+      ["shy", standard.shy ?? (isZh ? "害羞" : "Shy")],
+      ["surprised", standard.surprised ?? (isZh ? "惊讶" : "Surprised")],
+      ["angry", standard.angry ?? (isZh ? "生气" : "Angry")],
+      ["sad", standard.sad ?? (isZh ? "难过" : "Sad")],
+      ["wink", isZh ? "眨眼" : "Wink"],
+      ["closed", isZh ? "闭眼" : "Closed"],
+      ["talk", isZh ? "说话" : "Talk"],
+    ];
+    const l2dMoves = [
+      ["nod", actionNames.nod ?? (isZh ? "点头" : "Nod")],
+      ["tilt", actionNames.tilt ?? (isZh ? "歪头" : "Tilt")],
+      ["breeze", isZh ? "微风" : "Breeze"],
+    ];
+    const buildL2dDock = (entering = false) => {
+      if (!state.dockOpen) {
+        return h(
+          "button",
+          {
+            class: "stage-dock-pill" + (entering ? " is-entering" : ""),
+            type: "button",
+            onclick: () => {
+              state.dockOpen = true;
+              draw();
+            },
+          },
+          chevronUpIcon(),
+          h("span", {}, t.expandDock),
+        );
+      }
+      const l2dTabs = ["expr", "act"];
+      const activeTab = l2dTabs.includes(state.previewTab) ? state.previewTab : "expr";
+      const dockBody = h("div", { class: "dock-body" });
+      const buildL2dBody = (tab) => {
+        if (tab === "act") {
+          return dockScrollRow(
+            ...l2dMoves.map(([id, label]) =>
+              h(
+                "button",
+                {
+                  class: "btn action-btn",
+                  type: "button",
+                  onclick: () => sendL2d("playMotion", id),
+                },
+                actionIcons[id] ? h("span", { class: "btn-icon" }, actionIcons[id]()) : undefined,
+                h("span", {}, label),
+              ),
+            ),
+          );
+        }
+        const row = dockScrollRow();
+        for (const [id, label] of l2dExprs) {
+          const on = (pose.expr || "normal") === id;
+          row.append(
+            h(
+              "button",
+              {
+                class: "chip" + (on ? " on" : ""),
+                type: "button",
+                "aria-pressed": String(on),
+                onclick: (event) => {
+                  pose.expr = id === "normal" ? null : id;
+                  sendL2d("setExpression", id);
+                  for (const other of row.querySelectorAll(".chip")) {
+                    const isCur = other === event.currentTarget;
+                    other.classList.toggle("on", isCur);
+                    other.setAttribute("aria-pressed", String(isCur));
+                  }
+                },
+              },
+              label,
+            ),
+          );
+        }
+        return row;
+      };
+      const tabButtons = l2dTabs.map((key) =>
+        h(
+          "button",
+          {
+            class: "dock-tab" + (activeTab === key ? " on" : ""),
+            type: "button",
+            role: "tab",
+            "aria-selected": String(activeTab === key),
+            onclick: () => {
+              if (state.previewTab === key) return;
+              state.previewTab = key;
+              tabButtons.forEach((btn, i) => {
+                const on = l2dTabs[i] === key;
+                btn.classList.toggle("on", on);
+                btn.setAttribute("aria-selected", String(on));
+              });
+              dockBody.replaceChildren(h("div", { class: "dock-pane is-entering" }, buildL2dBody(key)));
+            },
+          },
+          t.dockTabs[key],
+          key === "act" ? h("span", { class: "dock-tab-count" }, String(l2dMoves.length)) : undefined,
+        ),
+      );
+      dockBody.replaceChildren(h("div", { class: "dock-pane" }, buildL2dBody(activeTab)));
+      return h(
+        "div",
+        { class: "stage-dock" + (entering ? " is-entering" : "") },
+        h(
+          "div",
+          { class: "dock-head" },
+          h("span", { class: "dock-spacer", "aria-hidden": "true" }),
+          h("div", { class: "dock-tabs", role: "tablist" }, ...tabButtons),
+          h(
+            "button",
+            {
+              class: "stage-icon-btn",
+              type: "button",
+              title: t.collapseDock,
+              "aria-label": t.collapseDock,
+              onclick: () => {
+                state.dockOpen = false;
+                draw();
+              },
+            },
+            chevronDownIcon(),
+          ),
+        ),
+        dockBody,
+      );
+    };
+    const l2dDock = buildL2dDock();
+    const wrap = h("div", { class: "stage-l2d-wrap" }, iframe);
+    const viewport = attachStageDrop(h("div", { class: "stage-viewport" }, wrap, toolbar, buildDialogueOverlay(), note));
+    return [viewport, l2dDock];
   }
 
   if (!c.model) {
@@ -2391,6 +2614,12 @@ function inspectorParts(c, stage, draw) {
         { class: "danger-ghost", type: "button", onclick: () => removeCharacter(c) },
         trashIcon(),
         h("span", {}, t.remove),
+      ),
+      h(
+        "button",
+        { class: "btn", type: "button", onclick: () => saveCharacterToLibrary(c) },
+        h("span", { class: "btn-icon" }, starIcon()),
+        h("span", {}, t.saveToLibrary),
       ),
     ),
   ].filter(Boolean);
@@ -3536,15 +3765,157 @@ function buildEditorCards(c, info, savedNote, stage) {
   return { profileBody, voiceCard, framingCard, effectsCard, tuningCard };
 }
 
-async function openGallery({ mode = "add", target } = {}) {
-  if (!state.featured.length) {
-    const res = await fetch(new URL("../assets/characters/index.json", import.meta.url));
-    state.featured = (await res.json()).characters;
+async function urlToThumbDataUrl(url) {
+  if (!url) return "";
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = url;
+    });
+    const maxW = 320;
+    const maxH = 480;
+    const scale = Math.min(1, maxW / (img.naturalWidth || maxW), maxH / (img.naturalHeight || maxH));
+    const w = Math.max(1, Math.round((img.naturalWidth || maxW) * scale));
+    const hPx = Math.max(1, Math.round((img.naturalHeight || maxH) * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = hPx;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, hPx);
+    return canvas.toDataURL("image/webp", 0.86);
+  } catch {
+    return "";
   }
+}
+
+async function captureThumbnailForLibrary(c) {
+  if (c.model) {
+    const av = await avatarFor(c.model).catch(() => "");
+    if (av) {
+      const dataUrl = await urlToThumbDataUrl(av);
+      if (dataUrl) return dataUrl;
+    }
+    if (!isHtmlModel(c.model) && player && loaded.model === c.model && loaded.info) {
+      try {
+        const snap = player.snapshot();
+        if (snap) return await urlToThumbDataUrl(snap);
+      } catch {}
+    }
+    if (isHtmlModel(c.model)) {
+      try {
+        const frame = app.querySelector(".stage-l2d-frame");
+        const glCanvas = frame?.contentDocument?.getElementById("gl-canvas");
+        if (glCanvas) {
+          const snap = glCanvas.toDataURL("image/webp", 0.86);
+          if (snap && snap.length > 200) return await urlToThumbDataUrl(snap);
+        }
+      } catch {}
+    }
+  } else {
+    const sprites = spritesOf(c);
+    const first = sprites.default ?? Object.values(sprites)[0];
+    if (first) {
+      const url = await spriteUrlFor(first).catch(() => "");
+      if (url) return await urlToThumbDataUrl(url);
+    }
+  }
+  return "";
+}
+
+async function saveCharacterToLibrary(c) {
+  const live = state.file?.characters.find((x) => x.name === c.name) ?? c;
+  try {
+    const thumbDataUrl = await captureThumbnailForLibrary(live);
+    await host.userLibrary.save(live, thumbDataUrl);
+    host.request("ui.toast", { message: t.savedToLibrary(live.name), tone: "success" }).catch(() => {});
+  } catch (err) {
+    host.request("ui.toast", { message: t.saveToLibraryFailed(err?.message ?? String(err)), tone: "warning" }).catch(() => {});
+  }
+}
+
+async function applyUserLibraryItem(item, { mode = "add", target } = {}) {
+  const applied = await host.userLibrary.apply(item.id, item.name);
+  const meta = applied.character ?? item;
+  if (mode === "replace" && target) {
+    const live = state.file?.characters.find((x) => x.name === target.name);
+    if (!live) return;
+    const oldAssets = [live.model, ...Object.values(spritesOf(live))];
+    delete live.model;
+    delete live.sprite;
+    delete live.sprites;
+    delete live.live2d;
+    delete target.model;
+    delete target.sprite;
+    delete target.sprites;
+    delete target.live2d;
+    if (applied.model) {
+      live.model = applied.model;
+      target.model = applied.model;
+      if (meta.live2d && typeof meta.live2d === "object") {
+        live.live2d = structuredClone(meta.live2d);
+        target.live2d = structuredClone(meta.live2d);
+      }
+    } else if (applied.sprites && Object.keys(applied.sprites).length) {
+      live.sprites = applied.sprites;
+      target.sprites = applied.sprites;
+    }
+    await writeCast();
+    const keep = new Set([applied.model, ...Object.values(applied.sprites ?? {})].filter(Boolean));
+    await deleteUnreferencedAssets(oldAssets.filter((p) => !keep.has(p)));
+    loaded = { model: undefined };
+    pose.expr = null;
+    await read();
+    render();
+    host.request("ui.toast", { message: t.modelUpdated(target.name), tone: "success" }).catch(() => {});
+    return;
+  }
+  if (!state.file) state.file = { characters: [] };
+  const name = uniqueName(meta.name || t.newTextCharName);
+  const entry = {
+    name,
+    color: meta.color || nextColor(),
+    persona: meta.persona || "",
+    ...(applied.model ? { model: applied.model } : {}),
+    ...(applied.sprites && Object.keys(applied.sprites).length ? { sprites: applied.sprites } : {}),
+    ...(meta.scale !== undefined ? { scale: meta.scale } : {}),
+    ...(meta.y !== undefined ? { y: meta.y } : {}),
+    ...(meta.fit ? { fit: meta.fit } : {}),
+    ...(meta.tuning && typeof meta.tuning === "object" ? { tuning: structuredClone(meta.tuning) } : {}),
+    ...(meta.toggles && typeof meta.toggles === "object" ? { toggles: structuredClone(meta.toggles) } : {}),
+    ...(meta.tts === false ? { tts: false } : {}),
+    ...(meta.ttsVoice ? { ttsVoice: meta.ttsVoice } : {}),
+    ...(meta.ttsPitch !== undefined ? { ttsPitch: meta.ttsPitch } : {}),
+    ...(meta.ttsRate !== undefined ? { ttsRate: meta.ttsRate } : {}),
+    ...(meta.live2d && typeof meta.live2d === "object" ? { live2d: structuredClone(meta.live2d) } : {}),
+  };
+  state.file.characters.push(entry);
+  await writeCast();
+  state.selected = name;
+  pose.expr = null;
+  await read();
+  render();
+  host.request("ui.toast", { message: t.added(name), tone: "success" }).catch(() => {});
+}
+
+async function openGallery({ mode = "add", target } = {}) {
+  const [featuredList, userList] = await Promise.all([
+    state.featured.length
+      ? Promise.resolve(state.featured)
+      : fetch(new URL("../assets/characters/index.json", import.meta.url))
+          .then((r) => r.json())
+          .then((j) => {
+            state.featured = j.characters ?? [];
+            return state.featured;
+          }),
+    host.userLibrary.list().catch(() => []),
+  ]);
   const isAdd = mode === "add";
   const dialog = h("omg-dialog", {
+    class: "gallery-dialog",
     heading: isAdd ? t.add : t.gallery,
-    description: isAdd ? undefined : t.galleryHint,
     open: true,
     "close-label": t.close,
   });
@@ -3591,31 +3962,160 @@ async function openGallery({ mode = "add", target } = {}) {
       ),
     ),
   );
-  const grid = h(
-    "omg-grid",
-    { min: "120", gap: "3" },
-    ...state.featured.map((f) =>
-      h("omg-tile", {
-        heading: f.name,
-        badge: f.fullBody ? t.fullBodyBadge : undefined,
-        src: new URL(`../assets/characters/${f.id}.webp`, import.meta.url).href,
-        alt: f.name,
+
+  const userItems = isAdd ? userList : userList.filter((u) => u.modelFile || (u.spriteFiles && Object.keys(u.spriteFiles).length));
+  if (userItems.length) {
+    const myGrid = h("omg-grid", { min: "136", gap: "3" });
+    const mySection = h(
+      "section",
+      { class: "gallery-section" },
+      h(
+        "div",
+        { class: "gallery-section-head" },
+        h("span", { class: "gallery-section-title" }, t.galleryMyTitle),
+        h("span", { class: "gallery-section-note" }, t.galleryMyHint),
+      ),
+      myGrid,
+    );
+    const kindBadge = (u) => {
+      if (u.kind === "html") return "Live2D";
+      if (u.kind === "sprites") return t.staticRole(Object.keys(u.spriteFiles ?? {}).length);
+      if (u.kind === "text") return t.textOnlyRole;
+      return "LivLiv";
+    };
+    for (const u of userItems) {
+      const tile = h("omg-tile", {
+        heading: u.name,
+        badge: kindBadge(u),
+        ...(u.thumbDataUrl ? { src: u.thumbDataUrl } : {}),
+        alt: u.name,
         ratio: "2/3",
         fit: "cover",
         onclick: async () => {
           closeDialog();
-          const blob = await (await fetch(new URL(`../assets/characters/${f.id}.livliv`, import.meta.url))).blob();
-          if (mode === "replace" && target) {
-            await replaceModel(target, { blob, file: f.id });
-          } else {
-            await addCharacter({ name: f.name, blob, file: f.id });
-          }
+          await applyUserLibraryItem(u, { mode, target });
         },
-      }),
-    ),
-  );
-  dialog.append(grid);
-  if (isAdd) dialog.append(h("div", { class: "add-char-footnote" }, t.galleryHint));
+      });
+      const delBtn = h(
+        "button",
+        {
+          class: "gallery-tile-del",
+          type: "button",
+          title: t.removeFromLibraryTitle(u.name),
+          "aria-label": t.removeFromLibraryTitle(u.name),
+          onclick: async (e) => {
+            e.stopPropagation();
+            const ok = await host
+              .request("ui.confirm", {
+                title: t.removeFromLibraryTitle(u.name),
+                message: t.removeFromLibraryMessage,
+                confirmLabel: t.removeFromLibrary,
+              })
+              .catch(() => false);
+            if (!ok) return;
+            await host.userLibrary.remove(u.id);
+            wrap.remove();
+            if (!myGrid.children.length) mySection.remove();
+            host.request("ui.toast", { message: t.removedFromLibrary(u.name), tone: "success" }).catch(() => {});
+          },
+        },
+        closeSmallIcon(),
+      );
+      const wrap = h("div", { class: "gallery-tile-wrap" }, tile, delBtn);
+      myGrid.append(wrap);
+    }
+    dialog.append(mySection);
+  }
+
+  const pickFeatured = (f) => async () => {
+    closeDialog();
+    const isHtml = f.type === "html";
+    const url = isHtml
+      ? new URL(f.modelUrl, import.meta.url)
+      : new URL(`../assets/characters/${f.id}.livliv`, import.meta.url);
+    const blob = await (await fetch(url)).blob();
+    const fileBase = isHtml ? `${f.id}_live2d` : f.id;
+    if (mode === "replace" && target) {
+      await replaceModel(target, { blob, file: fileBase, ext: isHtml ? "html" : "livliv", live2d: f.live2d });
+    } else {
+      await addCharacter({
+        name: f.name,
+        blob,
+        file: fileBase,
+        ext: isHtml ? "html" : "livliv",
+        color: f.color,
+        persona: f.persona,
+        ttsVoice: f.ttsVoice,
+        ttsPitch: f.ttsPitch,
+        ttsRate: f.ttsRate,
+        live2d: f.live2d,
+      });
+    }
+  };
+
+  const live2dPresets = featuredList.filter((f) => f.type === "html");
+  const livlivPresets = featuredList.filter((f) => f.type !== "html");
+
+  if (live2dPresets.length) {
+    dialog.append(
+      h(
+        "section",
+        { class: "gallery-section" },
+        h(
+          "div",
+          { class: "gallery-section-head" },
+          h("span", { class: "gallery-section-title" }, t.galleryLive2dTitle),
+          h("span", { class: "gallery-section-note" }, t.galleryLive2dHint),
+        ),
+        h(
+          "omg-grid",
+          { min: "136", gap: "3" },
+          ...live2dPresets.map((f) =>
+            h("omg-tile", {
+              heading: f.name,
+              badge: "Live2D",
+              src: new URL(`../assets/characters/${f.id}.webp`, import.meta.url).href,
+              alt: f.name,
+              ratio: "2/3",
+              fit: "cover",
+              onclick: pickFeatured(f),
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  if (livlivPresets.length) {
+    dialog.append(
+      h(
+        "section",
+        { class: "gallery-section" },
+        h(
+          "div",
+          { class: "gallery-section-head" },
+          h("span", { class: "gallery-section-title" }, t.galleryLivlivTitle),
+        ),
+        h(
+          "omg-grid",
+          { min: "136", gap: "3" },
+          ...livlivPresets.map((f) =>
+            h("omg-tile", {
+              heading: f.name,
+              badge: f.fullBody ? t.fullBodyBadge : undefined,
+              src: new URL(`../assets/characters/${f.id}.webp`, import.meta.url).href,
+              alt: f.name,
+              ratio: "2/3",
+              fit: "cover",
+              onclick: pickFeatured(f),
+            }),
+          ),
+        ),
+        h("div", { class: "add-char-footnote" }, t.galleryHint),
+      ),
+    );
+  }
+
   dialog.addEventListener("omg-close", () => dialog.remove());
   document.body.append(dialog);
 }
@@ -3656,5 +4156,9 @@ host.on("files", async ({ paths } = {}) => {
   }
 });
 
-await read();
-render();
+try {
+  await read();
+  render();
+} catch (err) {
+  app.replaceChildren(h("div", { class: "empty" }, h("omg-banner", { tone: "bad" }, String(err?.message ?? err))));
+}

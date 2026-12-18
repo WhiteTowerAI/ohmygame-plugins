@@ -341,6 +341,7 @@ function describe(cmd) {
 
 const avatars = new Map();
 function avatarFor(model) {
+  if (/\.html?$/i.test(model)) return Promise.resolve(undefined);
   if (!avatars.has(model)) avatars.set(model, host.files.read(model).then(readAvatar).catch(() => undefined));
   return avatars.get(model);
 }
@@ -830,4 +831,8 @@ host.on("files", ({ paths } = {}) => {
   refresh();
 });
 
-await refresh();
+try {
+  await refresh();
+} catch (err) {
+  app.replaceChildren(h("div", { class: "empty" }, h("omg-banner", { tone: "bad" }, String(err?.message ?? err))));
+}

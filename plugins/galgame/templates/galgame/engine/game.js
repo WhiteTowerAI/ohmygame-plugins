@@ -5,6 +5,7 @@
 import { Player } from "./vendor/livliv-player/index.js";
 import { createSpeech } from "./vendor/livliv-player/voice.js";
 import { emptyStory, parseInto, evaluate, assign, splitPauses, castOf } from "./script.js";
+import { createHtmlLive2DActor, isHtmlLive2D } from "./live2d-host.js";
 import { Weather } from "./weather.js";
 import { TEXT } from "./text.js";
 
@@ -33,6 +34,8 @@ async function json(path) {
 
 const game = await json("game.json");
 const castList = await json("characters.json").catch(() => ({ characters: [] }));
+const i18n = await json(game.i18n ?? "story/i18n.json").catch(() => null);
+const hasI18n = Boolean(i18n && (i18n.lines || i18n.names || i18n.choices));
 // Characters by name: the script writes the name the player reads.
 const cast = castOf(castList);
 const story = emptyStory();
@@ -42,6 +45,7 @@ for (const file of game.story ?? ["story/main.gal"]) {
   else parseInto(story, file, await res.text(), new Set(Object.keys(cast)));
 }
 for (const p of story.problems) console.warn(`[galgame] ${p.file}:${p.line} ${p.message}`);
+const hasCluesInStory = Object.values(story.scenes).some((sc) => sc.steps.some((s) => s.t === "cmd" && s.name === "clue"));
 
 const lang = (game.language && game.language !== "auto" ? game.language : navigator.language).toLowerCase().startsWith("zh") ? "zh-CN" : "en";
 const t = TEXT[lang];
@@ -69,7 +73,61 @@ const store = {
   },
 };
 
-const config = Object.assign({ textSpeed: 45, autoDelay: 1200, bgm: 0.7, se: 0.8, voice: 1, ttsEnabled: true, ttsRate: 1.0, skipUnread: false }, store.get("config", {}));
+const config = Object.assign({ textSpeed: 45, autoDelay: 1200, bgm: 0.7, se: 0.8, voice: 1, ttsEnabled: true, ttsRate: 1.0, skipUnread: false, displayLang: "both" }, store.get("config", {}));
+const DISPLAY_LANGS = [
+  { id: "both", label: "双语" },
+  { id: "zh", label: "中文" },
+  { id: "ja", label: "日本語" },
+];
+function displayLangMode() {
+  if (!hasI18n) return "zh";
+  return DISPLAY_LANGS.some((d) => d.id === config.displayLang) ? config.displayLang : "both";
+}
+function displayLangLabel() {
+  return DISPLAY_LANGS.find((d) => d.id === displayLangMode())?.label ?? "双语";
+}
+function formatSpeaker(who) {
+  if (!who) return "";
+  const entry = hasI18n ? i18n.names?.[who] : null;
+  if (!entry) return who;
+  const mode = displayLangMode();
+  if (mode === "ja") return entry.ja || who;
+  if (mode === "zh") return entry.zh || who;
+  return entry.ja && entry.zh && entry.ja !== entry.zh ? `${entry.ja} / ${entry.zh}` : (entry.ja || entry.zh || who);
+}
+function formatDialogue(plain) {
+  if (!hasI18n) return { primary: plain, secondary: "" };
+  const ja = i18n.lines?.[plain];
+  if (!ja) return { primary: plain, secondary: "" };
+  const mode = displayLangMode();
+  if (mode === "ja") return { primary: ja, secondary: "" };
+  if (mode === "zh") return { primary: plain, secondary: "" };
+  return { primary: ja, secondary: plain };
+}
+function formatChoice(text) {
+  const ja = hasI18n ? i18n.choices?.[text] : "";
+  if (!ja) return { main: text, sub: "" };
+  const mode = displayLangMode();
+  if (mode === "ja") return { main: ja, sub: "" };
+  if (mode === "zh") return { main: text, sub: "" };
+  return { main: ja, sub: text };
+}
+function formatHudText(raw, dict) {
+  if (!raw || !hasI18n || !dict?.[raw]) return raw;
+  const mode = displayLangMode();
+  const ja = dict[raw];
+  if (mode === "ja") return ja;
+  if (mode === "zh") return raw;
+  return ja !== raw ? `${ja} · ${raw}` : raw;
+}
+function formatEndingTitle(step) {
+  const entry = hasI18n && step?.id ? i18n.endings?.[step.id] : null;
+  if (!entry) return step?.title ?? "";
+  const mode = displayLangMode();
+  if (mode === "ja") return entry.ja || step.title || "";
+  if (mode === "zh") return entry.zh || step.title || "";
+  return entry.ja && entry.zh && entry.ja !== entry.zh ? `${entry.ja} — ${entry.zh}` : (entry.ja || entry.zh || step.title || "");
+}
 const seen = new Set(store.get("seen", []));
 const endings = new Set(store.get("endings", []));
 let seenDirty = false;
@@ -175,24 +233,27 @@ const hotspotsEl = $("div", { class: "gal-hotspots" });
 // Text box
 const nameEl = $("div", { class: "gal-name" });
 const textEl = $("div", { class: "gal-text" });
+const textSubEl = $("div", { class: "gal-text-sub empty" });
 const nextEl = $("div", { class: "gal-next", "aria-hidden": "true" }, "▼");
 const quick = $("div", { class: "gal-quick" });
-const box = $("div", { class: "gal-box" }, nameEl, textEl, nextEl, quick);
+const box = $("div", { class: "gal-box" }, nameEl, textEl, textSubEl, nextEl, quick);
 const menuEl = $("div", { class: "gal-menu" });
 ui.append(hudEl, toastEl, inspectEl, hotspotsEl, menuEl, box);
 
 const quickButtons = {};
-for (const [id, label] of [
+const quickItems = [
   ["auto", t.auto],
   ["skip", t.skip],
-  ["clues", t.clues ?? "Clues"],
+  ...(hasI18n ? [["lang", displayLangLabel()]] : []),
+  ...(hasCluesInStory ? [["clues", t.clues ?? "Clues"]] : []),
   ["log", t.log],
   ["save", t.save],
   ["load", t.load],
   ["config", t.config],
   ["hide", t.hide],
   ["title", t.title],
-]) {
+];
+for (const [id, label] of quickItems) {
   quickButtons[id] = $("button", { class: "gal-q", type: "button", onclick: (e) => (e.stopPropagation(), quickAction(id)) }, label);
   quick.append(quickButtons[id]);
 }
@@ -459,6 +520,11 @@ async function actor(id) {
     actors.set(id, a);
     return a;
   }
+  if (isHtmlLive2D(info.model)) {
+    const a = createHtmlLive2DActor(id, info, { charsLayer, W, H, state, clamp, playSpriteAct });
+    actors.set(id, a);
+    return a;
+  }
   const canvas = $("canvas", { class: "gal-char" });
   canvas.style.width = `${W}px`;
   canvas.style.height = `${H}px`;
@@ -541,8 +607,8 @@ function placeActor(a, x, opts = {}) {
   const info = cast[a.id] ?? {};
   a.x = x;
   a.player.view.x = x;
-  a.player.view.y = Number(opts.y ?? info.y ?? -0.04);
-  a.player.view.zoom = Number(opts.zoom ?? info.scale ?? 0.9);
+  a.player.view.y = Number(opts.y ?? info.y ?? (a.type === "html-live2d" ? 0 : -0.04));
+  a.player.view.zoom = Number(opts.zoom ?? info.scale ?? (a.type === "html-live2d" ? 1 : 0.9));
   a.player.view.fit = opts.fit ?? info.fit ?? "knee";
   a.applyView?.();
 }
@@ -564,6 +630,7 @@ async function showActor(id, opts = {}, instant = false) {
   const was = state.stage.chars[id];
   const fit = opts.fit ?? was?.fit;
   placeActor(a, positionX(opts.pos ?? was?.pos), { ...opts, fit });
+  a.player.setTimeOfDay?.(lightToTod(state.stage.light));
   const expr = opts.expr ?? was?.expr;
   a.player.setExpression(expr && expr !== "neutral" ? expr : null);
   const savedToggles = was?.toggles ?? (cast[id]?.toggles && typeof cast[id].toggles === "object" ? cast[id].toggles : undefined);
@@ -619,9 +686,13 @@ function setBg(id, fade = 600, instant = false) {
 }
 
 const LIGHTS = ["day", "sunset", "dusk", "night", "indoor", "rain"];
+function lightToTod() {
+  return 0;
+}
 function setLight(name) {
   state.stage.light = LIGHTS.includes(name) ? name : "";
   screen.dataset.light = state.stage.light;
+  for (const a of actors.values()) a.player.setTimeOfDay?.(0);
 }
 
 function setCg(id, fade = 600) {
@@ -683,26 +754,34 @@ function setInspect(id, opts = {}) {
   inspectEl.classList.add("shown");
 }
 
-function setHud(opts = {}) {
-  if (!opts || opts.clear) {
-    state.stage.hud = null;
+function renderHud() {
+  const cur = state.stage.hud;
+  if (!cur) {
     hudEl.classList.remove("shown");
     return;
   }
-  const prev = state.stage.hud ?? { place: "", time: "" };
-  const nextHud = { place: opts.place ?? prev.place, time: opts.time ?? prev.time };
-  state.stage.hud = nextHud;
-  hudPlace.textContent = nextHud.place;
-  hudTime.textContent = nextHud.time;
-  hudTime.style.display = nextHud.time ? "" : "none";
-  hudEl.classList.toggle("shown", Boolean(nextHud.place || nextHud.time));
+  hudPlace.textContent = formatHudText(cur.place, i18n?.places);
+  hudTime.textContent = formatHudText(cur.time, i18n?.times);
+  hudTime.style.display = cur.time ? "" : "none";
+  hudEl.classList.toggle("shown", Boolean(cur.place || cur.time));
   renderHudClues();
+}
+
+function setHud(opts = {}) {
+  if (!opts || opts.clear) {
+    state.stage.hud = null;
+    renderHud();
+    return;
+  }
+  const prev = state.stage.hud ?? { place: "", time: "" };
+  state.stage.hud = { place: opts.place ?? prev.place, time: opts.time ?? prev.time };
+  renderHud();
 }
 
 function renderHudClues() {
   const count = state.clues.length;
   hudCluesBtn.textContent = `${t.clues ?? "Clues"} · ${count}`;
-  hudCluesBtn.classList.toggle("empty", count === 0);
+  hudCluesBtn.classList.toggle("empty", !hasCluesInStory || count === 0);
 }
 
 function addClue(id, opts = {}, silent = false) {
@@ -1161,11 +1240,42 @@ const SILENT_CHAR = /[\s，。！？；：、…—,.!?;:\-()（）「」『』�
 const VOWEL_SHAPES = [0.65, 0.25, -0.45, 0.5, -0.6, 0.1, 0.72, -0.25];
 
 let lastSpeaker = "";
+let currentSayStep = null;
+let currentMenuStep = null;
+
+function setDisplayLang(nextMode) {
+  if (!hasI18n) return;
+  config.displayLang = nextMode;
+  store.set("config", config);
+  if (quickButtons.lang) quickButtons.lang.textContent = displayLangLabel();
+  renderHud();
+  if (state.mode === "play" && currentSayStep) {
+    const step = currentSayStep;
+    const shownName = formatSpeaker(step.who);
+    nameEl.textContent = shownName;
+    nameEl.classList.toggle("empty", !shownName);
+    const { plain } = splitPauses(step.text);
+    const { primary, secondary } = formatDialogue(plain);
+    if (typing) typing.finish();
+    textEl.textContent = primary;
+    textSubEl.textContent = secondary;
+    textSubEl.classList.toggle("empty", !secondary);
+  } else if (state.mode === "menu" && currentMenuStep) {
+    showMenu(currentMenuStep);
+  }
+}
+
+function cycleDisplayLang() {
+  const idx = DISPLAY_LANGS.findIndex((d) => d.id === displayLangMode());
+  setDisplayLang(DISPLAY_LANGS[(idx + 1) % DISPLAY_LANGS.length].id);
+}
 
 async function say(step) {
   state.mode = "play";
+  currentSayStep = step;
+  currentMenuStep = null;
   const info = step.who ? cast[step.who] : undefined;
-  const name = step.who ?? "";
+  const name = formatSpeaker(step.who);
   const speaker = step.who ? actors.get(step.who) : undefined;
   if (step.who && step.expr && state.stage.chars[step.who]) {
     state.stage.chars[step.who].expr = step.expr;
@@ -1181,7 +1291,10 @@ async function say(step) {
   menuEl.replaceChildren();
   hotspotsEl.replaceChildren();
   const { plain, pauses } = splitPauses(step.text);
-  state.log.push({ name, text: plain, voice: step.voice, who: step.who, color: info?.color });
+  const { primary, secondary } = formatDialogue(plain);
+  textSubEl.textContent = secondary;
+  textSubEl.classList.toggle("empty", !secondary);
+  state.log.push({ name, text: secondary ? `${primary}\n${secondary}` : primary, voice: step.voice, who: step.who, color: info?.color });
   if (state.log.length > 200) state.log.shift();
   const wasSeen = seen.has(lineKey(step));
   seen.add(lineKey(step));
@@ -1198,11 +1311,11 @@ async function say(step) {
   }
   lastSpeaker = step.who ?? "";
   const voice = step.voice ? playVoice(step.who, step.voice, plain) : speakTts(step.who, plain);
-  await typeText(plain, pauses, speaker?.shown ? speaker : undefined);
+  await typeText(primary, primary === plain ? pauses : [], speaker?.shown ? speaker : undefined);
   if (state.skip) return setTimeout(() => state.skip && next(), 60);
   if (state.auto) {
     await voice;
-    scheduleAuto(plain);
+    scheduleAuto(primary);
   }
 }
 
@@ -1266,6 +1379,7 @@ function next() {
 
 function showMenu(step) {
   state.mode = "menu";
+  currentMenuStep = step;
   setSkip(false);
   focus(null);
   const pinMap = new Map(pendingHotspots.map((h) => [h.index, h]));
@@ -1275,6 +1389,7 @@ function showMenu(step) {
   step.options.forEach((o, rawIndex) => {
     if (o.when && !evaluate(o.when, state.vars)) return;
     const pin = pinMap.get(rawIndex);
+    const { main, sub } = formatChoice(o.text);
     if (pin) {
       pinNodes.push(
         $(
@@ -1289,7 +1404,7 @@ function showMenu(step) {
             },
           },
           $("span", { class: "gal-hotspot-dot" }),
-          $("span", { class: "gal-hotspot-label" }, pin.label || o.text),
+          $("span", { class: "gal-hotspot-label" }, pin.label || main),
         ),
       );
     } else {
@@ -1304,7 +1419,8 @@ function showMenu(step) {
               choose(o);
             },
           },
-          o.text,
+          main,
+          sub ? $("span", { class: "gal-choice-sub" }, sub) : undefined,
         ),
       );
     }
@@ -1315,12 +1431,14 @@ function showMenu(step) {
 }
 
 function choose(option) {
+  currentMenuStep = null;
   menuEl.replaceChildren();
   hotspotsEl.replaceChildren();
   pendingHotspots = [];
   seen.add(`${lineKey(option)}:chosen`);
   seenDirty = true;
-  state.log.push({ name: "", text: `▸ ${option.text}`, choice: true });
+  const { main, sub } = formatChoice(option.text);
+  state.log.push({ name: "", text: `▸ ${sub ? `${main} / ${sub}` : main}`, choice: true });
   for (const effect of option.effects) assign(effect, state.vars);
   state.mode = "play";
   if (goto(option.target)) run();
@@ -1329,17 +1447,20 @@ function choose(option) {
 
 function showEnding(step) {
   state.mode = "ending";
+  currentSayStep = null;
+  currentMenuStep = null;
   setAuto(false);
   setSkip(false);
   stopVoices();
   endings.add(step.id);
   store.set("endings", [...endings]);
   ui.classList.remove("playing");
+  const endingTitle = formatEndingTitle(step);
   const card = $(
     "div",
     { class: "gal-ending" },
     $("div", { class: "gal-ending-mark" }, "END"),
-    step.title ? $("div", { class: "gal-ending-title" }, step.title) : undefined,
+    endingTitle ? $("div", { class: "gal-ending-title" }, endingTitle) : undefined,
     credits(),
     $("button", { class: "gal-button", type: "button", onclick: () => toTitle() }, t.backToTitle),
   );
@@ -1379,6 +1500,7 @@ function setHidden(on) {
 function quickAction(id) {
   if (id === "auto") setAuto(!state.auto);
   else if (id === "skip") setSkip(!state.skip);
+  else if (id === "lang") cycleDisplayLang();
   else if (id === "clues") openClues();
   else if (id === "log") openLog();
   else if (id === "save") openSlots("save");
@@ -1591,9 +1713,35 @@ function openConfig() {
     config.skipUnread = skipUnread.checked;
     store.set("config", config);
   });
+  let langRow;
+  if (hasI18n) {
+    const seg = $("div", { class: "gal-lang-seg" });
+    const drawLangSeg = () => {
+      const cur = displayLangMode();
+      seg.replaceChildren(
+        ...DISPLAY_LANGS.map((d) =>
+          $(
+            "button",
+            {
+              class: "gal-lang-btn" + (d.id === cur ? " on" : ""),
+              type: "button",
+              onclick: () => {
+                setDisplayLang(d.id);
+                drawLangSeg();
+              },
+            },
+            d.label,
+          ),
+        ),
+      );
+    };
+    drawLangSeg();
+    langRow = $("div", { class: "gal-config-row check" }, $("span", {}, "语言 / 言語"), seg);
+  }
   const body = $(
     "div",
     { class: "gal-config" },
+    langRow,
     row(t.textSpeed, "textSpeed", 10, 100, 5, (v) => (v >= 100 ? t.instant : v)),
     row(t.autoDelay, "autoDelay", 300, 4000, 100, (v) => `${(v / 1000).toFixed(1)}s`),
     row(t.bgmVolume, "bgm", 0, 1, 0.05, pct),
@@ -1685,24 +1833,53 @@ function toTitle() {
       .filter((s) => s.t === "end" && s.id)
       .map((s) => s.id),
   ).size;
-  const menu = $(
-    "div",
-    { class: "gal-title" },
-    game.titleBadge ? $("div", { class: "gal-title-badge" }, game.titleBadge) : undefined,
-    $("div", { class: "gal-title-name" }, game.title ?? ""),
-    $("div", { class: "gal-title-divider", "aria-hidden": "true" }),
-    game.subtitle ? $("div", { class: "gal-title-sub" }, game.subtitle) : undefined,
-    $(
+  const isPlaque = game.titleLayout === "japanese-plaque";
+  let menu;
+  if (isPlaque) {
+    const lines = Array.isArray(game.titleLines) && game.titleLines.length >= 2 ? game.titleLines : [game.title ?? "", ""];
+    const plaqueBtn = (jp, zh, onclick, disabled = false) =>
+      $("button", { class: "gal-title-item", type: "button", disabled, onclick }, $("span", {}, jp), $("small", {}, zh));
+    menu = $(
       "div",
-      { class: "gal-title-menu" },
-      $("button", { class: "gal-title-item primary", type: "button", onclick: start(() => newGame()) }, t.start),
-      latest ? $("button", { class: "gal-title-item", type: "button", onclick: start(() => restore(latest)) }, t.continue) : undefined,
-      $("button", { class: "gal-title-item", type: "button", onclick: start(() => openSlots("load")) }, t.load),
-      $("button", { class: "gal-title-item", type: "button", onclick: () => openConfig() }, t.config),
-    ),
-    endings.size ? $("div", { class: "gal-title-endings" }, t.endingsSeen(endings.size, totalEndings)) : undefined,
-    $("div", { class: "gal-title-credits" }, ...(game.credits ?? []).map((c) => $("span", {}, c))),
-  );
+      { class: "gal-title plaque" },
+      game.titleBadge ? $("div", { class: "gal-title-kicker" }, game.titleBadge) : undefined,
+      $(
+        "div",
+        { class: "gal-title-plaque" },
+        $("div", { class: "gal-title-vert" }, $("span", { class: "l1" }, lines[0]), $("span", { class: "l2" }, lines[1])),
+        game.titleSeal ? $("div", { class: "gal-title-seal" }, game.titleSeal) : undefined,
+      ),
+      game.subtitle ? $("div", { class: "gal-title-sub" }, game.subtitle) : undefined,
+      $(
+        "div",
+        { class: "gal-title-menu" },
+        plaqueBtn("はじめから", "从头开始", start(() => newGame())),
+        plaqueBtn("つづきから", "继续", start(() => latest && restore(latest)), !latest),
+        plaqueBtn("ロード", "读档", start(() => openSlots("load"))),
+        plaqueBtn("設定", "设置", () => openConfig()),
+      ),
+      endings.size ? $("div", { class: "gal-title-endings" }, t.endingsSeen(endings.size, totalEndings)) : undefined,
+    );
+  } else {
+    menu = $(
+      "div",
+      { class: "gal-title" },
+      game.titleBadge ? $("div", { class: "gal-title-badge" }, game.titleBadge) : undefined,
+      $("div", { class: "gal-title-name" }, game.title ?? ""),
+      $("div", { class: "gal-title-divider", "aria-hidden": "true" }),
+      game.subtitle ? $("div", { class: "gal-title-sub" }, game.subtitle) : undefined,
+      $(
+        "div",
+        { class: "gal-title-menu" },
+        $("button", { class: "gal-title-item primary", type: "button", onclick: start(() => newGame()) }, t.start),
+        latest ? $("button", { class: "gal-title-item", type: "button", onclick: start(() => restore(latest)) }, t.continue) : undefined,
+        $("button", { class: "gal-title-item", type: "button", onclick: start(() => openSlots("load")) }, t.load),
+        $("button", { class: "gal-title-item", type: "button", onclick: () => openConfig() }, t.config),
+      ),
+      endings.size ? $("div", { class: "gal-title-endings" }, t.endingsSeen(endings.size, totalEndings)) : undefined,
+      $("div", { class: "gal-title-credits" }, ...(game.credits ?? []).map((c) => $("span", {}, c))),
+    );
+  }
   openOverlay(menu, { modal: true });
 }
 

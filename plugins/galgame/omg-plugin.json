@@ -7,21 +7,21 @@
     "zh-CN": "制作 Galgame / 视觉小说：会呼吸、眨眼、对口型的动态角色，分支剧本，存读档和回看，做完即可发布成网页"
   },
   "about": {
-    "en": "A new Galgame project opens with the playable 'Witch Trial of the Clocktower' sample story. Pick LivLiv's live characters in the Characters panel, preview their expressions and moves, and write who they are; leave the story to the agent: it plans routes and character voices, writes scenes in the script format, styles the UI theme, directs the camera and light, makes backgrounds and voices, and checks every route reaches an ending with the checker and a playtest. Games come with auto, skip, evidence collection, a backlog, save slots and settings, and play in desktop and phone browsers.",
-    "zh-CN": "新建一个 Galgame 项目，打开就有可直接游玩的《钟楼结界的魔女审判》完整示例。在“角色”面板里挑选 LivLiv 的动态角色、预览表情和动作、写下人设；故事交给 Agent：它按剧本格式设计走向与台词语气、编排镜头光影与界面主题、生成背景和配音，并用检查脚本和试玩确认每条路线都能走到结局。游戏自带自动播放、快进、证物收集、记录回看、多档存读和设置，电脑和手机浏览器都能直接玩。"
+    "en": "A new Galgame project opens with the playable 'Under One Roof, Sound of Bells' (ひとつ屋根の下、鈴の音) sample story featuring 5 Live2D characters, day/dusk/night lighting, and 3 endings. Preview HTML Live2D models, LivLiv characters, or static sprites in the Characters panel, test expressions and moves, and write who they are; leave the story to the agent: it plans routes and character voices, writes scenes in the script format, styles the UI theme, directs the camera and light, makes backgrounds and voices, and checks every route reaches an ending with the checker and a playtest. Games come with auto, skip, a backlog, save slots and settings, and play in desktop and phone browsers.",
+    "zh-CN": "新建一个 Galgame 项目，打开就有可直接游玩的《ひとつ屋根の下、鈴の音（同一屋檐下，铃铛声响）》完整示例，内置 5 位 Live2D 动态角色、昼/夕/夜实时光照切换与 3 种结局。在“角色”面板里可以预览 HTML Live2D、LivLiv 动态角色或静态立绘，测试表情、动作与时段光照并写下人设；故事交给 Agent：它按剧本格式设计走向与台词语气、编排镜头光影与界面主题、生成背景和配音，并用检查脚本和试玩确认每条路线都能走到结局。游戏自带自动播放、快进、记录回看、多档存读和设置，电脑和手机浏览器都能直接玩。"
   },
   "try": [
     {
-      "en": "Write a Gothic clocktower witch-trial mystery with four magical girls, clue investigation and three rounds of courtroom debate.",
-      "zh-CN": "写一个哥特钟楼里的魔女审判推理短篇，四位魔法少女，包含现场搜证与三轮法庭辩驳。"
+      "en": "Add a new festival side-story scene at the shrine at night where Koharu, Mameta and Haku watch lanterns with the Fox Miko.",
+      "zh-CN": "在夜晚的神社加一段番外剧情，让小春、豆太和ハク陪狐狸巫女一起看灯笼。"
     },
     {
-      "en": "The rebuttal beat feels flat: add a shatter sound, screen shake and push the camera in on Yoha when her alibi breaks.",
-      "zh-CN": "审判庭指认伪证那段太平了，击破证词时加屏幕震动、音效，再把镜头推近到夜羽。"
+      "en": "Give Osuzu a warm dusk close-up when she hands over the bell at Suzuya, and add a subtle chime sound.",
+      "zh-CN": "在铃屋店里お鈴递出铃铛那段加个镜头推近，再配上一声清脆的铃铛音效。"
     },
     {
-      "en": "Play every ending and check no clue branch or route is unreachable.",
-      "zh-CN": "把所有结局都跑一遍，检查线索变量和分支有没有走不到的路线。"
+      "en": "Play every ending and check no branch or route is unreachable.",
+      "zh-CN": "把所有结局都跑一遍，检查分支变量和路线有没有走不到的地方。"
     }
   ],
   "icon": "assets/icon.svg",

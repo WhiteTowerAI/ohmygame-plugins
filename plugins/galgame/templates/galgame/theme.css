@@ -1,227 +1,244 @@
-/* 哥特魔女审判主题：深紫黑曜毛玻璃、描金边框、绯红星紫强调色与衬线主标题 */
+/* 和风神社与木屋日常主题：和纸竖排匾额首页、温润朱红、暖木墨褐半透明对话框与中日双语排版 */
+@font-face {
+  font-family: "VN Title";
+  src: local("Noto Serif CJK JP Bold"), local("Source Han Serif JP Bold"), url("assets/fonts/title-serif-jp-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  --gal-font: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
-  --gal-title-font: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --gal-font: "Hiragino Sans", "Noto Sans JP", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --gal-title-font: "VN Title", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "Songti SC", "STSong", Georgia, serif;
 
-  --gal-accent: #df6c96;
-  --gal-text: #f2ecf9;
-  --gal-muted: #9d91b5;
-  --gal-narration: #c7bddb;
+  --gal-accent: #b8424e;
+  --gal-text: #faf4e8;
+  --gal-muted: #c8b8a2;
+  --gal-narration: #eadfcf;
   --gal-name-text: #ffffff;
-  --gal-hover: rgb(223 108 150 / 0.22);
+  --gal-hover: rgb(184 66 78 / 0.24);
 
-  --gal-box-bg: linear-gradient(180deg, rgb(22 16 38 / 0.86), rgb(12 9 23 / 0.95));
-  --gal-box-border: 1.5px solid rgb(222 184 104 / 0.48);
-  --gal-box-shadow: 0 22px 60px rgb(5 2 14 / 0.72), inset 0 1px 0 rgb(255 236 196 / 0.14);
-  --gal-blur: 16px;
+  --gal-box-bg: linear-gradient(180deg, rgb(32 23 19 / 0.88), rgb(20 14 11 / 0.95));
+  --gal-box-border: 1.5px solid rgb(232 204 156 / 0.48);
+  --gal-box-shadow: 0 22px 54px rgb(10 6 4 / 0.62), inset 0 1px 0 rgb(255 244 222 / 0.16);
+  --gal-blur: 14px;
   --gal-radius: 20px;
   --gal-box-inset: 112px;
-  --gal-box-bottom: 34px;
-  --gal-box-height: 286px;
-  --gal-text-size: 36px;
-  --gal-text-shadow: 0 2px 10px rgb(0 0 0 / 0.55);
+  --gal-box-bottom: 30px;
+  --gal-box-height: 288px;
+  --gal-text-size: 33px;
+  --gal-text-shadow: 0 2px 8px rgb(0 0 0 / 0.5);
 
-  --gal-choice-bg: linear-gradient(90deg, rgb(28 19 48 / 0.9), rgb(38 24 60 / 0.88));
-  --gal-choice-hover: linear-gradient(90deg, rgb(92 36 78 / 0.95), rgb(58 28 74 / 0.95));
-  --gal-panel-bg: linear-gradient(180deg, rgb(24 18 42 / 0.95), rgb(15 11 28 / 0.97));
-  --gal-veil: rgb(8 5 18 / 0.68);
+  --gal-choice-bg: linear-gradient(90deg, rgb(38 27 22 / 0.92), rgb(48 33 26 / 0.88));
+  --gal-choice-hover: linear-gradient(90deg, rgb(164 56 66 / 0.95), rgb(110 40 46 / 0.94));
+  --gal-panel-bg: linear-gradient(180deg, rgb(34 25 20 / 0.96), rgb(22 16 13 / 0.98));
+  --gal-veil: rgb(14 10 8 / 0.62);
 
-  --gal-title-size: 102px;
-  --gal-title-color: #fbf6ff;
-  --gal-title-shadow: 0 8px 34px rgb(10 4 24 / 0.92), 0 0 28px rgb(223 108 150 / 0.35);
-  --gal-title-veil:
-    radial-gradient(ellipse 74% 58% at 50% 24%, transparent 25%, rgb(8 4 20 / 0.36) 100%),
-    linear-gradient(180deg, rgb(8 4 20 / 0.16) 0%, rgb(10 5 24 / 0.22) 44%, rgb(10 6 24 / 0.84) 76%, rgb(7 4 16 / 0.95) 100%);
+  --gal-title-size: 92px;
+  --gal-title-color: #fffbf2;
+  --gal-title-shadow: 0 8px 30px rgb(18 10 6 / 0.86), 0 0 24px rgb(184 66 78 / 0.28);
+  --gal-title-veil: linear-gradient(90deg, rgb(24 14 14 / 0.42) 0%, rgb(24 14 14 / 0.12) 48%, rgb(24 14 14 / 0.24) 100%);
 }
 
-/* 纯场景哥特仪式感居中标题页：让出上方金色巨钟与审判台，在下方形成对称鎏金主视觉 */
-.gal-title {
-  align-items: center;
-  justify-content: flex-end;
-  text-align: center;
-  padding: 0 8% 82px;
+/* ============================================================================
+   和风竖排匾额标题页（还原示例视觉）
+   ============================================================================ */
+.gal-title.plaque {
+  padding: 0;
+  display: block;
+  background: var(--gal-title-veil);
+}
+
+.gal-title.plaque .gal-title-kicker {
+  position: absolute;
+  left: 150px;
+  top: 70px;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.4em;
+  color: rgb(250 236 218 / 0.88);
+  text-shadow: 0 2px 10px rgb(20 10 10 / 0.72);
+}
+
+.gal-title.plaque .gal-title-plaque {
+  position: absolute;
+  right: 150px;
+  top: 70px;
+  width: 330px;
+  height: 820px;
+  padding: 56px 0 0;
   box-sizing: border-box;
-}
-.gal-title::before,
-.gal-title::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-}
-.gal-title::before {
-  inset: 26px;
-  border: 1px solid rgb(226 190 112 / 0.32);
-  border-radius: 8px;
-  box-shadow: inset 0 0 0 6px rgb(8 4 18 / 0.2), inset 0 0 0 7px rgb(226 190 112 / 0.14);
-}
-.gal-title::after {
-  left: 50%;
-  top: 20px;
-  width: 12px;
-  height: 12px;
-  transform: translateX(-50%) rotate(45deg);
-  background: #f5d288;
-  box-shadow: 0 0 18px rgb(245 210 136 / 0.85);
-}
-
-.gal-title-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 26px;
-  margin-bottom: 20px;
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: 0.28em;
-  color: #f6d998;
-  background: rgb(18 11 34 / 0.72);
-  border: 1px solid rgb(232 194 114 / 0.48);
-  border-radius: 999px;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
-  animation: gal-title-rise 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.gal-title-badge::before,
-.gal-title-badge::after {
-  content: "✦";
-  font-size: 16px;
-  color: var(--gal-accent);
-  letter-spacing: 0;
-}
-
-.gal-title-name {
-  letter-spacing: 0.14em;
-  background: linear-gradient(180deg, #fffdf8 0%, #f8e2b2 56%, #d9a15d 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 8px 24px rgb(8 3 20 / 0.92)) drop-shadow(0 0 26px rgb(223 108 150 / 0.34));
-  animation: gal-title-rise 760ms 90ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.gal-title-divider {
-  position: relative;
-  width: min(620px, 68%);
-  height: 1px;
-  margin: 22px 0 16px;
-  background: linear-gradient(90deg, transparent, rgb(236 198 118 / 0.85) 30%, rgb(255 236 190 / 0.95) 50%, rgb(236 198 118 / 0.85) 70%, transparent);
-  animation: gal-title-rise 760ms 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.gal-title-divider::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  transform: translate(-50%, -50%) rotate(45deg);
-  background: var(--gal-accent);
-  border: 2px solid #fbe3ab;
-  box-shadow: 0 0 18px rgb(223 108 150 / 0.85);
-}
-
-.gal-title-sub {
-  margin-top: 0;
-  font-size: 25px;
-  letter-spacing: 0.42em;
-  color: #e6d8f5;
-  opacity: 0.88;
-  text-shadow: 0 3px 16px rgb(0 0 0 / 0.9);
-  animation: gal-title-rise 760ms 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.gal-title-menu {
-  margin-top: 44px;
-  flex-direction: row;
-  flex-wrap: wrap;
+  background: linear-gradient(180deg, #fbf5ea, #f1e5cf);
+  box-shadow:
+    0 24px 60px rgb(20 10 12 / 0.55),
+    inset 0 0 0 10px #fbf5ea,
+    inset 0 0 0 11px rgb(184 66 78 / 0.55),
+    inset 0 0 0 15px #fbf5ea,
+    inset 0 0 0 16px rgb(184 66 78 / 0.3);
+  border-radius: 3px;
+  display: flex;
   justify-content: center;
-  align-items: center;
-  gap: 20px;
-  animation: gal-title-rise 760ms 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: gal-plaque-in 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.gal-title-item {
-  position: relative;
-  overflow: hidden;
-  min-width: 224px;
-  padding: 18px 40px;
-  font-size: 31px;
-  font-weight: 600;
+.gal-title.plaque .gal-title-vert {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-family: var(--gal-title-font);
+  font-weight: 700;
+  color: #2c1e1c;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  user-select: none;
+}
+
+.gal-title.plaque .gal-title-vert .l1 {
+  font-size: 64px;
+  margin-left: 26px;
+}
+
+.gal-title.plaque .gal-title-vert .l2 {
+  font-size: 112px;
   letter-spacing: 0.2em;
-  text-indent: 0.2em;
-  color: #f7effd;
-  background: linear-gradient(180deg, rgb(28 19 48 / 0.84), rgb(16 11 30 / 0.92));
-  border: 1.5px solid rgb(228 190 112 / 0.46);
-  border-radius: 14px;
-  box-shadow: 0 14px 36px rgb(4 2 14 / 0.62), inset 0 1px 0 rgb(255 240 205 / 0.14);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  padding-top: 245px;
+  color: #241816;
 }
-.gal-title-item.primary {
-  color: #fffaf0;
-  background: linear-gradient(135deg, rgb(132 42 94 / 0.92), rgb(64 28 84 / 0.94));
-  border-color: rgb(246 210 132 / 0.84);
-  box-shadow: 0 16px 40px rgb(4 2 14 / 0.68), 0 0 26px rgb(223 108 150 / 0.34), inset 0 1px 0 rgb(255 244 214 / 0.32);
+
+.gal-title.plaque .gal-title-seal {
+  position: absolute;
+  left: 44px;
+  bottom: 54px;
+  width: 70px;
+  height: 70px;
+  border-radius: 6px;
+  background: #b8424e;
+  color: #fbf0e4;
+  font-family: var(--gal-title-font);
+  font-weight: 700;
+  font-size: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 0 0 3px #b8424e,
+    inset 0 0 0 5px rgb(251 240 228 / 0.8),
+    0 4px 12px rgb(60 16 20 / 0.35);
+  transform: rotate(-4deg);
+  user-select: none;
 }
-.gal-title-item::before {
-  display: none;
+
+.gal-title.plaque .gal-title-sub {
+  position: absolute;
+  right: 150px;
+  top: 912px;
+  width: 330px;
+  margin: 0;
+  text-align: center;
+  font-size: 22px;
+  letter-spacing: 0.3em;
+  color: #f6e9d8;
+  opacity: 0.96;
+  text-shadow: 0 2px 12px rgb(20 10 10 / 0.85);
 }
-.gal-title-item::after {
+
+.gal-title.plaque .gal-title-menu {
+  position: absolute;
+  left: 150px;
+  bottom: 110px;
+  margin: 0;
+  width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  animation: gal-plaque-in 760ms 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gal-title.plaque .gal-title-item {
+  position: relative;
+  width: 100%;
+  height: 60px;
+  padding: 0 28px 0 34px;
+  box-sizing: border-box;
+  border: 1px solid rgb(255 245 232 / 0.55);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgb(251 245 234 / 0.95), rgb(240 228 208 / 0.95));
+  color: #2f221f;
+  font-family: var(--gal-title-font);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow:
+    0 6px 18px rgb(20 10 12 / 0.28),
+    inset 0 1px 0 rgb(255 255 255 / 0.8);
+  transition: transform 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.gal-title.plaque .gal-title-item::before {
   content: "";
   position: absolute;
-  inset: 0;
-  background: linear-gradient(112deg, transparent 20%, rgb(255 242 208 / 0.22) 50%, transparent 80%);
-  transform: translateX(-125%);
-  transition: transform 520ms ease;
-  pointer-events: none;
-}
-.gal-title-item:hover,
-.gal-title-item:focus-visible {
-  transform: translateY(-4px);
-  border-color: #fbe2a6;
-  background: linear-gradient(135deg, rgb(146 48 104 / 0.96), rgb(74 32 94 / 0.96));
-  box-shadow: 0 18px 44px rgb(4 2 14 / 0.74), 0 0 30px rgb(223 108 150 / 0.45);
-}
-.gal-title-item:hover::after,
-.gal-title-item:focus-visible::after {
-  transform: translateX(125%);
-}
-.gal-title-item:active {
-  transform: translateY(-1px) scale(0.985);
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  height: auto;
+  margin: 0;
+  background: #b8424e;
+  border-radius: 4px 0 0 4px;
+  transition: width 150ms ease;
 }
 
-.gal-title-endings {
-  margin-top: 28px;
-  padding: 8px 24px;
-  font-size: 21px;
+.gal-title.plaque .gal-title-item small {
+  font-family: var(--gal-font);
+  font-size: 16px;
+  font-weight: 500;
   letter-spacing: 0.14em;
-  color: #f6d998;
-  background: rgb(18 11 34 / 0.68);
-  border: 1px solid rgb(228 190 112 / 0.38);
+  color: #7c5e54;
+}
+
+.gal-title.plaque .gal-title-item:not(:disabled):hover,
+.gal-title.plaque .gal-title-item:not(:disabled):focus-visible {
+  transform: translateX(8px);
+  background: linear-gradient(180deg, #fffdf8, #f8ecdc);
+  color: #b8424e;
+  box-shadow: 0 10px 24px rgb(20 10 12 / 0.38);
+}
+
+.gal-title.plaque .gal-title-item:not(:disabled):hover::before,
+.gal-title.plaque .gal-title-item:not(:disabled):focus-visible::before {
+  width: 8px;
+}
+
+.gal-title.plaque .gal-title-item:disabled {
+  opacity: 0.56;
+  cursor: default;
+}
+
+.gal-title.plaque .gal-title-endings {
+  position: absolute;
+  left: 150px;
+  bottom: 46px;
+  margin: 0;
+  padding: 6px 18px;
+  font-size: 17px;
+  letter-spacing: 0.14em;
+  color: #f9e4bc;
+  background: rgb(28 18 16 / 0.66);
+  border: 1px solid rgb(238 206 154 / 0.42);
   border-radius: 999px;
-  opacity: 0.95;
-  animation: gal-title-rise 760ms 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.gal-title-endings::before {
-  content: "✦ ";
-  color: var(--gal-accent);
 }
 
-.gal-title-credits {
-  right: 48px;
-  bottom: 40px;
-  font-size: 19px;
-  letter-spacing: 0.06em;
-  color: #cbbfe0;
-  opacity: 0.72;
-}
-
-@keyframes gal-title-rise {
+@keyframes gal-plaque-in {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(16px);
   }
   to {
     opacity: 1;
@@ -229,19 +246,26 @@
   }
 }
 
+/* 对话框微调：为双语排版留出舒适上下间距 */
+.gal-box {
+  padding: 46px 60px 64px;
+}
+
+.gal-text {
+  line-height: 1.58;
+}
+
+.gal-text-sub {
+  margin-top: 10px;
+  font-size: 25px;
+  line-height: 1.5;
+  color: #e4d5be;
+  opacity: 0.9;
+}
+
 .portrait {
   --gal-box-inset: 36px;
   --gal-box-height: 420px;
-  --gal-text-size: 40px;
-  --gal-title-size: 86px;
-}
-.portrait .gal-title {
-  padding: 0 6% 12%;
-}
-.portrait .gal-title-menu {
-  flex-direction: column;
-  width: 100%;
-}
-.portrait .gal-title-item {
-  width: min(560px, 84%);
+  --gal-text-size: 38px;
+  --gal-title-size: 78px;
 }
