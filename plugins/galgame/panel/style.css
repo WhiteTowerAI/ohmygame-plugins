@@ -1,21 +1,28 @@
 /* The Characters panel: list | stage (pure preview) | inspector (pure editing).
    The page itself scrolls: list and stage stay sticky while the inspector
    scrolls naturally. */
+html,
 body {
+  margin: 0;
   padding: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   background: var(--color-surface);
 }
 
 .panel {
   display: grid;
-  grid-template-columns: 212px minmax(0, 1fr) minmax(308px, 368px);
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  grid-template-columns: 204px minmax(0, 1fr) minmax(296px, 356px);
   grid-template-areas: "list stage inspector";
   align-items: start;
   min-height: 100vh;
   transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .panel.cast-collapsed {
-  grid-template-columns: 62px minmax(0, 1fr) minmax(308px, 368px);
+  grid-template-columns: 60px minmax(0, 1fr) minmax(296px, 356px);
 }
 .cast-list {
   grid-area: list;
@@ -757,15 +764,30 @@ body {
   font-weight: var(--weight-medium);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
 }
+.dock-tab-count {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 14%, transparent);
+  color: var(--omg-accent, var(--color-accent));
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+}
 .dock-body {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  height: 36px;
-  overflow: hidden;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 164px;
+  padding: 2px 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
 }
 .dock-pane {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -806,32 +828,91 @@ body {
 .dock-line {
   display: flex;
   align-items: center;
-  justify-content: safe center;
-  flex-wrap: nowrap;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.dock-line::-webkit-scrollbar,
-.stage-dock .chips::-webkit-scrollbar {
-  display: none;
+.dock-act-panel {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+.dock-act-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 100%;
+}
+.dock-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-text) 5%, transparent);
+}
+.dock-filter-pill {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+.dock-filter-pill:hover {
+  color: var(--color-text);
+}
+.dock-filter-pill.on {
+  background: var(--color-surface);
+  color: var(--omg-accent, var(--color-accent));
+  font-weight: var(--weight-medium);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+}
+.dock-empty-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 6px;
+  text-align: center;
 }
 .stage-dock .chips {
-  flex-wrap: nowrap;
-  justify-content: safe center;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
   gap: 5px;
 }
 .stage-dock .buttons {
-  flex-wrap: nowrap;
-  justify-content: safe center;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 5px;
 }
 .stage-dock .action-btn {
+  height: 26px;
   padding: 0 8px;
+}
+.stage-dock .action-btn.on {
+  color: var(--omg-accent, var(--color-accent));
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 12%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 38%, transparent);
 }
 .dock-sep {
   flex: none;
@@ -1025,6 +1106,26 @@ body {
   font-size: 10px;
   font-weight: var(--weight-medium);
   color: var(--color-text-tertiary);
+}
+.section-scope-badge.accent {
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 14%, transparent);
+  color: var(--omg-accent, var(--color-accent));
+}
+.fx-preset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.btn.accent-soft {
+  color: var(--omg-accent, var(--color-accent));
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 11%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 32%, transparent);
+  font-weight: var(--weight-medium);
+}
+.btn.accent-soft:hover {
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 18%, var(--color-surface));
 }
 .theme-colors {
   display: grid;
@@ -1321,7 +1422,7 @@ body {
 /* Compact range sliders & voice settings */
 .slider-row {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 40px;
+  grid-template-columns: 78px minmax(0, 1fr) 40px;
   align-items: center;
   gap: 8px;
   min-height: 22px;
@@ -1655,9 +1756,6 @@ body {
   }
   .stage-viewport {
     min-height: 360px;
-  }
-  .dock-body {
-    height: 36px;
   }
   .inspector {
     min-height: auto;
