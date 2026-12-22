@@ -6,8 +6,8 @@ name: Index v3
 
 on:
   schedule:
-    # Off the hour and half hour, when GitHub delays or drops the most scheduled runs.
-    - cron: "2,32 * * * *"
+    # Driven every 15m via workflow_dispatch by ohmygame-index-scheduler; daily fallback only.
+    - cron: "0 4 * * *"
   workflow_dispatch:
   workflow_call:
 
