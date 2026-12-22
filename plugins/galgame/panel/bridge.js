@@ -1,7 +1,7 @@
 // Shared v3 host adapter for the Galgame Characters and Story panels.
 // Communicates directly with OhMyGame's sandboxed iframe host via `parent.postMessage`
-// (`{ omg: "call" | "file" | "copy" | "state" | "subscribe" }`), with `globalThis.omg` fallback
-// if a host injects it directly.
+// (`{ omg: "call" | "file" | "copy" | "drag" | "attach" | "store" | "state" | "subscribe" }`),
+// with `globalThis.omg` fallback if a host injects it directly.
 
 function createPostMessageOmg() {
   let asked = 0;
@@ -54,6 +54,15 @@ function createPostMessageOmg() {
     },
     copy(payload = {}) {
       return request("copy", payload);
+    },
+    attach(item) {
+      return request("attach", { item });
+    },
+    drag(item) {
+      parent.postMessage({ omg: "drag", item: item ?? null }, "*");
+    },
+    store(payload = {}) {
+      return request("store", payload);
     },
     state(summary = "", state = undefined) {
       parent.postMessage(
@@ -262,6 +271,28 @@ export async function connect() {
           handler({});
         }
       });
+    },
+    async attach(item) {
+      if (typeof omg.attach === "function") return omg.attach(item);
+      throw new Error("Chat attach is unavailable in this host");
+    },
+    drag(item) {
+      if (typeof omg.drag === "function") omg.drag(item);
+    },
+    store: {
+      async get(key) {
+        if (typeof omg.store !== "function") return null;
+        const res = await omg.store({ key }).catch(() => null);
+        return res?.value ?? null;
+      },
+      async set(key, value) {
+        if (typeof omg.store !== "function") return;
+        await omg.store({ key, value }).catch(() => {});
+      },
+      async remove(key) {
+        if (typeof omg.store !== "function") return;
+        await omg.store({ key, remove: true }).catch(() => {});
+      },
     },
     state(summary = "", data = undefined) {
       omg.state(summary, data);

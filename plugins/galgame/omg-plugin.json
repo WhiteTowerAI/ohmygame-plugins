@@ -2,13 +2,10 @@
   "name": "galgame",
   "displayName": "Galgame",
   "version": "0.1.0",
+  "minAppVersion": "0.0.0-beta.6",
   "description": {
     "en": "Make galgames and visual novels: live characters that breathe, blink and lip-sync, branching scripts, saves and a backlog, published as a web page",
     "zh-CN": "制作 Galgame / 视觉小说：会呼吸、眨眼、对口型的动态角色，分支剧本，存读档和回看，做完即可发布成网页"
-  },
-  "about": {
-    "en": "A new Galgame project opens with the playable 'Under One Roof, Sound of Bells' (ひとつ屋根の下、鈴の音) sample story featuring 5 Live2D characters, day/dusk/night lighting, and 3 endings. Preview HTML Live2D models, LivLiv characters, or static sprites in the Characters panel, test expressions and moves, and write who they are; leave the story to the agent: it plans routes and character voices, writes scenes in the script format, styles the UI theme, directs the camera and light, makes backgrounds and voices, and checks every route reaches an ending with the checker and a playtest. Games come with auto, skip, a backlog, save slots and settings, and play in desktop and phone browsers.",
-    "zh-CN": "新建一个 Galgame 项目，打开就有可直接游玩的《ひとつ屋根の下、鈴の音（同一屋檐下，铃铛声响）》完整示例，内置 5 位 Live2D 动态角色、昼/夕/夜实时光照切换与 3 种结局。在“角色”面板里可以预览 HTML Live2D、LivLiv 动态角色或静态立绘，测试表情、动作与时段光照并写下人设；故事交给 Agent：它按剧本格式设计走向与台词语气、编排镜头光影与界面主题、生成背景和配音，并用检查脚本和试玩确认每条路线都能走到结局。游戏自带自动播放、快进、记录回看、多档存读和设置，电脑和手机浏览器都能直接玩。"
   },
   "try": [
     {

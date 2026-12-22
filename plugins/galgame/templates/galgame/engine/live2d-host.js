@@ -214,7 +214,33 @@ export function createHtmlLive2DActor(id, info, { charsLayer, W, H, state, clamp
     } catch {}
   };
 
+  let activeAct = null;
+  const stopAct = () => {
+    if (!activeAct) return;
+    const L = getApi();
+    if (L?.releaseParam) {
+      for (const k of activeAct.params) {
+        try {
+          L.releaseParam(k);
+        } catch {}
+      }
+    }
+    anim.style.transform = "";
+    activeAct = null;
+  };
+  const paramMax = (key, fallback) => {
+    try {
+      const defs = win?.L2D_CONFIG?.paramDefs;
+      if (Array.isArray(defs)) {
+        const d = defs.find((x) => x.key === key);
+        if (d && Number.isFinite(Number(d.max)) && Number(d.max) > 0) return Number(d.max);
+      }
+    } catch {}
+    return fallback;
+  };
+
   const act = (name, strength = 1) => {
+    stopAct();
     const L = getApi();
     if (L?.playMotion) {
       try {
@@ -222,11 +248,147 @@ export function createHtmlLive2DActor(id, info, { charsLayer, W, H, state, clamp
           L.playMotion("nod");
           return;
         }
-        if (name === "tilt") {
-          L.playMotion("tilt");
+        if (name === "tilt" || name === "breeze") {
+          L.playMotion(name);
           return;
         }
       } catch {}
+    }
+    if (L?.setParam && ["shake", "hop", "shy", "startle", "approach", "stepBack"].includes(name)) {
+      const s = clamp(Number(strength) || 1, 0.35, 1.4);
+      const maxX = Math.min(20, paramMax("angleX", 5));
+      const maxY = Math.min(16, paramMax("angleY", 5));
+      const maxZ = Math.min(16, paramMax("angleZ", 5));
+      const maxBody = Math.min(12, paramMax("bodyAngle", 5));
+      const smooth = (a, b, x) => {
+        const t = clamp((x - a) / (b - a), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const holdEnv = (u, r = 0.24, f = 0.72) => smooth(0, r, u) * (1 - smooth(f, 1, u));
+      let keepBlush = false;
+      try {
+        keepBlush = L.getExpression?.() === "shy";
+      } catch {}
+      const specs = {
+        shake: {
+          duration: 0.84,
+          params: ["angleX", "angleZ", "bodyAngle", "eyeBallX", "wind"],
+          frame(u) {
+            const env = Math.sin(u * Math.PI) * (1 - u * 0.25);
+            const x = -Math.sin(u * Math.PI * 4.5) * env * s;
+            L.setParam("angleX", x * maxX);
+            L.setParam("angleZ", x * maxZ * 0.32);
+            L.setParam("bodyAngle", x * maxBody * 0.28);
+            L.setParam("eyeBallX", -x * 0.45);
+            L.setParam("wind", 0.14 + Math.abs(x) * 0.35);
+            anim.style.transform = `translate3d(${(x * 7).toFixed(1)}px, 0, 0) rotate(${(x * 1.1).toFixed(2)}deg)`;
+          },
+        },
+        hop: {
+          duration: 0.66,
+          params: ["angleY", "angleZ", "bodyAngle", "wind"],
+          frame(u) {
+            let ty = 0;
+            let sx = 1;
+            let sy = 1;
+            let headY = 0;
+            let headZ = 0;
+            if (u < 0.15) {
+              const k = smooth(0, 0.15, u);
+              ty = 6 * k * s;
+              sx = 1 + 0.03 * k * s;
+              sy = 1 - 0.04 * k * s;
+              headY = -0.4 * k * s;
+            } else if (u < 0.5) {
+              const k = Math.sin(((u - 0.15) / 0.35) * Math.PI * 0.5);
+              ty = (6 - 54 * k) * s;
+              sx = 1 - 0.035 * k * s;
+              sy = 1 + 0.05 * k * s;
+              headY = 0.85 * k * s;
+              headZ = 0.35 * k * s;
+            } else if (u < 0.8) {
+              const k = (u - 0.5) / 0.3;
+              const drop = smooth(0, 0.75, k);
+              const land = Math.sin(k * Math.PI);
+              ty = (-48 * (1 - drop) + 7 * land) * s;
+              sx = 1 + 0.035 * land * s;
+              sy = 1 - 0.04 * land * s;
+              headY = (0.85 * (1 - drop) - 0.25 * land) * s;
+              headZ = 0.35 * (1 - drop) * s;
+            } else {
+              const k = 1 - smooth(0.8, 1, u);
+              ty = 4 * k * s;
+              sx = 1 + 0.015 * k * s;
+              sy = 1 - 0.015 * k * s;
+              headY = -0.15 * k * s;
+            }
+            L.setParam("angleY", headY * maxY);
+            L.setParam("angleZ", headZ * maxZ);
+            L.setParam("bodyAngle", headZ * maxBody * 0.5);
+            L.setParam("wind", 0.14 + Math.max(0, -ty / 48) * 0.55);
+            anim.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+          },
+        },
+        shy: {
+          duration: 1.38,
+          params: ["angleX", "angleY", "angleZ", "bodyAngle", "eyeBallX", "eyeBallY", ...(keepBlush ? [] : ["blush"])],
+          frame(u) {
+            const h = holdEnv(u, 0.22, 0.72) * s;
+            const fidget = Math.sin(u * Math.PI * 4) * h * 0.14;
+            L.setParam("angleZ", (-0.95 * h + fidget) * maxZ);
+            L.setParam("angleY", -0.85 * h * maxY);
+            L.setParam("angleX", -0.75 * h * maxX);
+            L.setParam("bodyAngle", (-0.75 * h + fidget) * maxBody);
+            L.setParam("eyeBallX", -0.55 * h);
+            L.setParam("eyeBallY", -0.35 * h);
+            if (!keepBlush) L.setParam("blush", Math.min(1, h * 0.92));
+            anim.style.transform = `translate3d(${(-8 * h + fidget * 14).toFixed(1)}px, ${(10 * h).toFixed(1)}px, 0) rotate(${(-2.6 * h).toFixed(2)}deg) scale(${(1 - 0.035 * h).toFixed(3)})`;
+          },
+        },
+        startle: {
+          duration: 0.84,
+          params: ["angleY", "angleZ", "bodyAngle", "eyeLOpen", "eyeROpen", "mouthOpen", "wind"],
+          frame(u) {
+            const jolt = u < 0.14 ? smooth(0, 0.14, u) : 1 - smooth(0.38, 1, u);
+            const shiver = u >= 0.12 && u <= 0.44 ? Math.sin((u - 0.12) * Math.PI * 12) * (1 - (u - 0.12) / 0.32) : 0;
+            const gasp = u < 0.18 ? smooth(0, 0.18, u) : 1 - smooth(0.24, 0.65, u);
+            L.setParam("angleY", 0.9 * jolt * s * maxY);
+            L.setParam("angleZ", (-0.5 * jolt + shiver * 0.25) * s * maxZ);
+            L.setParam("bodyAngle", -0.35 * jolt * s * maxBody);
+            L.setParam("eyeLOpen", 1);
+            L.setParam("eyeROpen", 1);
+            L.setParam("mouthOpen", clamp(gasp * 0.55 * s, 0, 0.6));
+            L.setParam("wind", 0.14 + jolt * 0.55);
+            anim.style.transform = `translate3d(${(shiver * 6 * s).toFixed(1)}px, ${(-26 * jolt * s).toFixed(1)}px, 0) scale(${(1 + 0.045 * jolt * s).toFixed(3)})`;
+          },
+        },
+        approach: {
+          duration: 1.28,
+          params: ["angleY", "angleZ", "bodyAngle", "eyeBallY"],
+          frame(u) {
+            const h = holdEnv(u, 0.26, 0.7) * s;
+            L.setParam("angleY", 0.48 * h * maxY);
+            L.setParam("angleZ", 0.55 * h * maxZ);
+            L.setParam("bodyAngle", 0.45 * h * maxBody);
+            L.setParam("eyeBallY", 0.16 * h);
+            anim.style.transform = `translate3d(0, ${(6.5 * h).toFixed(2)}%, 0) scale(${(1 + 0.2 * h).toFixed(3)})`;
+          },
+        },
+        stepBack: {
+          duration: 1.28,
+          params: ["angleX", "angleY", "angleZ", "bodyAngle"],
+          frame(u) {
+            const h = holdEnv(u, 0.26, 0.7) * s;
+            L.setParam("angleX", 0.55 * h * maxX);
+            L.setParam("angleY", -0.45 * h * maxY);
+            L.setParam("angleZ", -0.35 * h * maxZ);
+            L.setParam("bodyAngle", -0.6 * h * maxBody);
+            anim.style.transform = `translate3d(0, ${(-2.5 * h).toFixed(2)}%, 0) scale(${(1 - 0.18 * h).toFixed(3)})`;
+          },
+        },
+      };
+      activeAct = { ...specs[name], t: 0 };
+      return;
     }
     playSpriteAct(anim, name, strength);
   };
@@ -295,6 +457,14 @@ export function createHtmlLive2DActor(id, info, { charsLayer, W, H, state, clamp
     talkVowelTarget: 0,
     _drive(dt, now) {
       if (!isReady) return;
+      if (activeAct) {
+        activeAct.t += dt;
+        const u = Math.min(1, activeAct.t / activeAct.duration);
+        try {
+          activeAct.frame(u);
+        } catch {}
+        if (u >= 1) stopAct();
+      }
       // Procedural mouth open when speaking without recorded audio
       const active = this.shown && !state.skip && (speech.busy || now < this.talkUntil);
       let target = 0;

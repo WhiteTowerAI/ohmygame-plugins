@@ -162,6 +162,7 @@ body {
   gap: 10px;
   width: 100%;
   padding: 7px 9px;
+  box-sizing: border-box;
   font: inherit;
   text-align: left;
   color: var(--color-text-secondary);
@@ -170,6 +171,16 @@ body {
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: background var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast);
+}
+.cast-context-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 148px;
+}
+.cast-context-menu > li {
+  font-size: var(--text-sm, 12px);
+  user-select: none;
+  -webkit-user-select: none;
 }
 .cast-item:hover {
   background: var(--color-hover);
@@ -253,6 +264,7 @@ body {
   height: 100%;
   object-fit: cover;
   object-position: top;
+  pointer-events: none;
 }
 
 .cast-actions {
@@ -514,6 +526,21 @@ body {
   height: 100%;
   cursor: pointer;
 }
+.stage-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  z-index: 0;
+}
+.stage-bg-img[hidden] {
+  display: none;
+}
 .stage-l2d-wrap {
   position: absolute;
   inset: 0;
@@ -522,6 +549,18 @@ body {
   justify-content: center;
   overflow: hidden;
   pointer-events: none;
+}
+.stage-l2d-pos {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+.stage-l2d-anim {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
 }
 .stage-l2d-frame {
   width: 100%;
@@ -766,6 +805,7 @@ body {
   color: #fff;
 }
 
+
 .stage-parts-hint {
   position: absolute;
   top: 52px;
@@ -790,6 +830,7 @@ body {
   position: relative;
   flex: none;
   width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -905,7 +946,96 @@ body {
   height: 32px;
   overflow: hidden;
 }
+.dock-scroll-row.scene-filmstrip {
+  gap: 6px;
+  padding: 0 2px;
+}
+.scene-card {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1.5px solid color-mix(in srgb, var(--color-border) 88%, transparent);
+  background: var(--color-stage);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  box-sizing: border-box;
+  white-space: nowrap;
+  transition: transform var(--duration-fast), border-color var(--duration-fast), background var(--duration-fast), color var(--duration-fast), box-shadow var(--duration-fast);
+}
+.scene-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--color-text-tertiary);
+}
+.scene-card:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.scene-card.on {
+  border-color: var(--omg-accent, var(--color-accent));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--omg-accent, var(--color-accent)) 32%, transparent);
+}
+.scene-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.scene-card-tod {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(14, 17, 24, 0.56);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: #ffd86b;
+}
+.scene-card-tod svg {
+  width: 8px;
+  height: 8px;
+}
+.scene-card-tod[data-tod="dusk"] {
+  color: #ff9f5a;
+}
+.scene-card-tod[data-tod="night"] {
+  color: #a8c7ff;
+}
+.scene-card-none {
+  width: auto;
+  padding: 0 8px;
+  gap: 4px;
+  border-width: 1px;
+  border-style: dashed;
+  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+}
+.scene-card-none:hover {
+  transform: none;
+  color: var(--color-text);
+  background: var(--color-hover);
+}
+.scene-card-none.on {
+  border-style: solid;
+  color: var(--omg-accent, var(--color-accent));
+  background: color-mix(in srgb, var(--omg-accent, var(--color-accent)) 11%, var(--color-surface));
+  box-shadow: none;
+}
 .dock-pane {
+  position: relative;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -915,6 +1045,40 @@ body {
 }
 .dock-pane.is-entering {
   animation: dockTabIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dock-scroll-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--color-border) 85%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--color-text-secondary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: opacity 140ms ease, background var(--duration-fast), color var(--duration-fast);
+}
+.dock-scroll-btn:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.dock-scroll-btn.left {
+  left: 0;
+}
+.dock-scroll-btn.right {
+  right: 0;
+}
+.dock-scroll-btn[hidden] {
+  display: none;
 }
 @keyframes dockTabIn {
   from {
@@ -960,7 +1124,13 @@ body {
   padding: 0 2px;
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+}
+.dock-scroll-row.is-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 .dock-scroll-row::-webkit-scrollbar {
   display: none;

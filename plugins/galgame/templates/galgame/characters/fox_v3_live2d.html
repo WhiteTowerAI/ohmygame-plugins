@@ -2650,6 +2650,18 @@ window.L2D_LAYER_MANIFEST = {
     return true;
   }
 
+  function releaseParam(key) {
+    if (!(key in manualOverrides)) return false;
+    manualOverrides[key] = false;
+    syncSlidersUI();
+    return true;
+  }
+
+  function setMouthOpen(v) {
+    if (v === null || v === undefined) return releaseParam('mouthOpen');
+    return setParam('mouthOpen', v);
+  }
+
   function setShowMesh(flag) {
     state.showMesh = !!flag;
     if (toggleMeshCheckbox) {
@@ -3871,6 +3883,8 @@ window.L2D_LAYER_MANIFEST = {
     playMotion,
     setGaze,
     setParam,
+    releaseParam,
+    setMouthOpen,
     getState,
     reset: resetAll,
     setShowMesh,

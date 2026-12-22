@@ -109,6 +109,7 @@ const h = (tag, attrs = {}, ...children) => {
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "class") el.className = v;
+    else if (k === "draggable") el.draggable = Boolean(v);
     else if (v === true) el.setAttribute(k, "");
     else if (v !== undefined && v !== false && v !== null) el.setAttribute(k, v);
   }
@@ -150,20 +151,125 @@ function fileTriggerButton({ className = "btn", title, accept, multiple = false,
   );
 }
 
-/** Enables horizontal scrolling with a standard vertical mouse wheel inside single-row dock tracks. */
+/** Enables wheel, trackpad, and pointer-drag horizontal scrolling inside single-row dock tracks. */
 function dockScrollRow(...children) {
   const row = h("div", { class: "dock-scroll-row" }, ...children);
   row.addEventListener(
     "wheel",
     (e) => {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && row.scrollWidth > row.clientWidth) {
+      if (row.scrollWidth <= row.clientWidth + 1) return;
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? row.clientWidth : 1;
+      const dx = e.deltaX * scale;
+      const dy = e.deltaY * scale;
+      if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) {
         e.preventDefault();
-        row.scrollLeft += e.deltaY;
+        row.scrollLeft += dy;
       }
     },
     { passive: false },
   );
+  let dragStartX = 0;
+  let dragStartLeft = 0;
+  let dragging = false;
+  let suppressClick = false;
+  row.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || row.scrollWidth <= row.clientWidth + 1) return;
+    dragStartX = e.clientX;
+    dragStartLeft = row.scrollLeft;
+    dragging = false;
+  });
+  row.addEventListener("pointermove", (e) => {
+    if (!(e.buttons & 1) || row.scrollWidth <= row.clientWidth + 1) return;
+    const dx = e.clientX - dragStartX;
+    if (!dragging && Math.abs(dx) > 4) {
+      dragging = true;
+      suppressClick = true;
+      row.classList.add("is-dragging");
+      row.setPointerCapture?.(e.pointerId);
+    }
+    if (dragging) row.scrollLeft = dragStartLeft - dx;
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    row.classList.remove("is-dragging");
+    setTimeout(() => {
+      suppressClick = false;
+    }, 0);
+  };
+  row.addEventListener("pointerup", endDrag);
+  row.addEventListener("pointercancel", endDrag);
+  row.addEventListener(
+    "click",
+    (e) => {
+      if (suppressClick) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
   return row;
+}
+
+/** Wraps a dock body child in .dock-pane with auto-hiding left/right scroll buttons when overflowing. */
+function wrapDockPane(content, entering = false) {
+  const pane = h("div", { class: "dock-pane" + (entering ? " is-entering" : "") }, content);
+  const row = content?.classList?.contains("dock-scroll-row") ? content : content?.querySelector?.(".dock-scroll-row");
+  if (!row) return pane;
+  const step = () => Math.max(140, Math.round(row.clientWidth * 0.65));
+  const leftBtn = h(
+    "button",
+    {
+      class: "dock-scroll-btn left",
+      type: "button",
+      tabindex: "-1",
+      "aria-hidden": "true",
+      hidden: true,
+      onclick: () => row.scrollBy({ left: -step(), behavior: "smooth" }),
+    },
+    chevronLeftIcon(),
+  );
+  const rightBtn = h(
+    "button",
+    {
+      class: "dock-scroll-btn right",
+      type: "button",
+      tabindex: "-1",
+      "aria-hidden": "true",
+      hidden: true,
+      onclick: () => row.scrollBy({ left: step(), behavior: "smooth" }),
+    },
+    chevronRightIcon(),
+  );
+  const sync = () => {
+    const overflow = row.scrollWidth > row.clientWidth + 2;
+    leftBtn.hidden = !overflow || row.scrollLeft <= 2;
+    rightBtn.hidden = !overflow || row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
+  };
+  pane.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.target === row || row.contains(e.target)) return;
+      if (row.scrollWidth <= row.clientWidth + 1) return;
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? row.clientWidth : 1;
+      const dy = e.deltaY * scale;
+      if (dy !== 0) {
+        e.preventDefault();
+        row.scrollLeft += dy;
+      }
+    },
+    { passive: false },
+  );
+  row.addEventListener("scroll", sync, { passive: true });
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(sync);
+    ro.observe(pane);
+    ro.observe(row);
+  }
+  requestAnimationFrame(sync);
+  pane.append(leftBtn, rightBtn);
+  return pane;
 }
 
 /** Attaches HTML5 file drag-and-drop onto an element for quick model/sprite importing. */
@@ -201,11 +307,13 @@ const state = {
   selected: undefined,
   found: [],
   voices: [],
+  bgs: [],
   featured: [],
   themeCss: "",
   theme: defaultDialogueTheme(),
   ownWriteAt: 0,
   bgMode: "soft", // soft | grid | dark
+  stageBg: "",
   showDialogue: false,
   previewTab: "expr", // expr | toggles | act | gaze | mouth
   actGroup: "all",
@@ -278,6 +386,9 @@ const eyeIcon = () =>
 const cameraIcon = () =>
   svgIcon('<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>', 13);
 
+const sendChatIcon = () =>
+  svgIcon('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>', 13);
+
 const swapIcon = () =>
   svgIcon('<path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/>', 13);
 
@@ -289,6 +400,14 @@ const chevronUpIcon = () => svgIcon('<polyline points="18 15 12 9 6 15"/>', 13);
 const chevronLeftIcon = () => svgIcon('<polyline points="15 18 9 12 15 6"/>', 13);
 const chevronRightIcon = () => svgIcon('<polyline points="9 18 15 12 9 6"/>', 13);
 const moonIcon = () => svgIcon('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 12);
+const sunSmallIcon = () =>
+  svgIcon(
+    '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M4.93 4.93l1.41 1.41"/><path d="M17.66 17.66l1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M6.34 17.66l-1.41 1.41"/><path d="M19.07 4.93l-1.41 1.41"/>',
+    10,
+  );
+const sunsetSmallIcon = () =>
+  svgIcon('<path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="9" x2="12" y2="2"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/><line x1="23" y1="22" x2="1" y2="22"/>', 10);
+const moonSmallIcon = () => svgIcon('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 10);
 const dialogueIcon = () => svgIcon('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 13);
 const gridIcon = () =>
   svgIcon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', 12);
@@ -330,6 +449,17 @@ async function read() {
   } catch {
     state.voices = [];
   }
+  try {
+    const entries = await host.files.list("assets/bg");
+    state.bgs = entries
+      .map((e) => (typeof e === "string" ? e : e.path ?? e.name))
+      .filter((p) => /\.(webp|png|jpe?g)$/i.test(p))
+      .map((p) => (p.startsWith("assets/bg/") ? p : `assets/bg/${p}`))
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    state.bgs = [];
+  }
+  if (state.stageBg && !state.bgs.includes(state.stageBg)) state.stageBg = "";
   try {
     state.themeCss = await host.files.text(THEME_FILE);
     state.theme = parseThemeCss(state.themeCss);
@@ -550,6 +680,27 @@ function spriteUrlFor(path) {
     );
   }
   return spriteUrls.get(path);
+}
+
+const bgUrls = new Map(); // assets/bg/... -> Promise<object URL | undefined>
+function bgUrlFor(path) {
+  if (!bgUrls.has(path)) {
+    bgUrls.set(
+      path,
+      host.files
+        .read(path)
+        .then((blob) => URL.createObjectURL(blob))
+        .catch(() => undefined),
+    );
+  }
+  return bgUrls.get(path);
+}
+
+function timeOfDayForBg(path) {
+  const name = String(path || "").split("/").pop() || "";
+  if (/night|midnight|晚|夜/i.test(name)) return 2;
+  if (/dusk|sunset|evening|黄昏|傍晚|夕/i.test(name)) return 1;
+  return 0;
 }
 
 function isAssetReferenced(path) {
@@ -955,8 +1106,11 @@ const HTML_PRESET_THUMBS = { fox_v3: "fox_v3", koharu: "koharu", mameta: "mameta
 
 function avatarFor(model) {
   if (isHtmlModel(model)) {
-    const stem = String(model).split("/").pop().replace(/_live2d\.html?$/i, "").replace(/\.html?$/i, "").replace(/\d+$/, "");
-    const match = HTML_PRESET_THUMBS[stem] ?? Object.keys(HTML_PRESET_THUMBS).find((k) => stem.startsWith(k));
+    const raw = String(model).split("/").pop().replace(/\.html?$/i, "").replace(/_live2d\d*$/i, "");
+    const match =
+      HTML_PRESET_THUMBS[raw] ??
+      Object.keys(HTML_PRESET_THUMBS).find((k) => raw.startsWith(k)) ??
+      HTML_PRESET_THUMBS[raw.replace(/\d+$/, "")];
     return Promise.resolve(match ? new URL(`../assets/characters/${match}.webp`, import.meta.url).href : undefined);
   }
   if (!avatars.has(model)) {
@@ -1106,6 +1260,7 @@ function stopAllSpeech() {
   clearInterval(ttsMouthTimer);
   ttsMouthTimer = 0;
   ttsTalkUntil = 0;
+  activeStageL2d?.sendL2d("setMouthOpen", null);
   if (activeTtsBtn) {
     activeTtsBtn.classList.remove("playing");
     activeTtsBtn = null;
@@ -1144,12 +1299,14 @@ function auditionTts(c, btn, { voiceName, pitch, rate, enabled } = {}) {
     if (token !== ttsAuditionToken) return;
     ttsTalkVowelTarget = VOWEL_SHAPES[Math.floor(Math.random() * VOWEL_SHAPES.length)];
     ttsTalkUntil = performance.now() + 260;
+    activeStageL2d?.sendL2d("setMouthOpen", 0.35 + Math.random() * 0.55);
   };
   const done = () => {
     if (token !== ttsAuditionToken) return;
     clearInterval(ttsMouthTimer);
     ttsMouthTimer = 0;
     ttsTalkUntil = 0;
+    activeStageL2d?.sendL2d("setMouthOpen", null);
     if (activeTtsBtn === btn) {
       btn?.classList.remove("playing");
       activeTtsBtn = null;
@@ -1309,6 +1466,56 @@ function resetPose(c) {
   }
 }
 
+const UI_PREFS_KEY = "characters_ui";
+
+async function loadUiPrefs() {
+  const saved = await host.store?.get(UI_PREFS_KEY).catch(() => null);
+  if (!saved || typeof saved !== "object") return;
+  if (saved.bgMode && saved.bgMode in t.bgModes) state.bgMode = saved.bgMode;
+  if (typeof saved.dockOpen === "boolean") state.dockOpen = saved.dockOpen;
+  if (typeof saved.castCollapsed === "boolean") state.castCollapsed = saved.castCollapsed;
+}
+
+function saveUiPrefs() {
+  host.store
+    ?.set(UI_PREFS_KEY, {
+      bgMode: state.bgMode,
+      dockOpen: state.dockOpen,
+      castCollapsed: state.castCollapsed,
+    })
+    .catch(() => {});
+}
+
+function buildChatItem(c, imageUrl = "") {
+  const parts = [`Character: ${c.name}`];
+  if (c.model) parts.push(`model: ${c.model}`);
+  if (state.selected === c.name && pose.expr) parts.push(`expr: ${pose.expr}`);
+  if (state.selected === c.name && state.stageBg) parts.push(`bg: ${state.stageBg}`);
+  const item = { name: c.name || "character", text: parts.join(" | ") };
+  if (typeof imageUrl === "string" && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(imageUrl)) {
+    item.imageUrl = imageUrl;
+  }
+  return item;
+}
+
+async function sendCharacterToChat(c) {
+  let imageUrl = "";
+  if (!isHtmlModel(c.model) && c.model && player && loaded.model === c.model && loaded.info) {
+    try {
+      imageUrl = player.snapshot();
+    } catch {}
+  }
+  if (!imageUrl) {
+    imageUrl = await captureThumbnailForLibrary(c).catch(() => "");
+  }
+  try {
+    await host.attach(buildChatItem(c, imageUrl));
+    host.request("ui.toast", { message: t.sentToChat(c.name), tone: "success" }).catch(() => {});
+  } catch (error) {
+    host.request("ui.toast", { message: t.sendToChatFailed(error?.message ?? String(error)), tone: "warning" }).catch(() => {});
+  }
+}
+
 async function exportSnapshot(c, { head = false } = {}) {
   if (!player || !loaded.info) return;
   const prevHead = Boolean(player.view.head);
@@ -1413,21 +1620,51 @@ function castSubtext(c) {
   return t.textOnlyRole;
 }
 
+let castMenuEl = null;
+function closeCastMenu() {
+  if (!castMenuEl) return;
+  castMenuEl.remove();
+  castMenuEl = null;
+}
+addEventListener("pointerdown", (event) => {
+  if (castMenuEl && !castMenuEl.contains(event.target)) closeCastMenu();
+});
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeCastMenu();
+});
+addEventListener("blur", closeCastMenu);
+
+function openCastMenu(event, c) {
+  event.preventDefault();
+  closeCastMenu();
+  const li = h("li", { role: "menuitem" }, t.sendToChat);
+  li.onclick = () => {
+    closeCastMenu();
+    sendCharacterToChat(c);
+  };
+  const menu = h("ul", { class: "omg-menu cast-context-menu", role: "menu" }, li);
+  document.body.append(menu);
+  const rect = menu.getBoundingClientRect();
+  const x = Math.min(event.clientX, Math.max(8, innerWidth - rect.width - 8));
+  const y = Math.min(event.clientY, Math.max(8, innerHeight - rect.height - 8));
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+  castMenuEl = menu;
+}
+
 function castList(chars, selected, panel) {
   const item = (c) => {
     const portrait = h("span", { class: "portrait", style: `--who:${c.color ?? "var(--color-text-tertiary)"}` }, personIcon());
+    const loadPortrait = (url) => {
+      if (!url) return;
+      portrait.replaceChildren(h("img", { src: url, alt: "" }));
+    };
     if (c.model) {
-      avatarFor(c.model).then((url) => {
-        if (url) portrait.replaceChildren(h("img", { src: url, alt: "" }));
-      });
+      avatarFor(c.model).then(loadPortrait);
     } else {
       const sprites = spritesOf(c);
       const thumbPath = sprites.default ?? Object.values(sprites)[0];
-      if (thumbPath) {
-        spriteUrlFor(thumbPath).then((url) => {
-          if (url) portrait.replaceChildren(h("img", { src: url, alt: "" }));
-        });
-      }
+      if (thumbPath) spriteUrlFor(thumbPath).then(loadPortrait);
     }
     return h(
       "button",
@@ -1444,6 +1681,7 @@ function castList(chars, selected, panel) {
           pose.lastAct = null;
           render();
         },
+        oncontextmenu: (event) => openCastMenu(event, c),
       },
       portrait,
       h(
@@ -1469,6 +1707,7 @@ function castList(chars, selected, panel) {
       "aria-expanded": String(!state.castCollapsed),
       onclick: () => {
         state.castCollapsed = !state.castCollapsed;
+        saveUiPrefs();
         panel.classList.toggle("cast-collapsed", state.castCollapsed);
         const label = state.castCollapsed ? t.expandCast : t.collapseCast;
         toggleBtn.title = label;
@@ -1528,12 +1767,20 @@ function foundRows() {
 }
 
 let activeStageSprite = null;
+let activeStageL2d = null;
 
 function applyStageSpriteFraming(c, { scale, y } = {}) {
   if (!activeStageSprite?.pos) return;
   const z = Number.isFinite(Number(scale ?? c?.scale)) ? Number(scale ?? c?.scale) : DEFAULT_SCALE;
   const oy = Number.isFinite(Number(y ?? c?.y)) ? Number(y ?? c?.y) : DEFAULT_Y;
   activeStageSprite.pos.style.transform = `translate3d(0, ${(-oy * 45).toFixed(2)}%, 0) scale(${z})`;
+}
+
+function applyStageL2dFraming(c, { scale, y } = {}) {
+  if (!activeStageL2d?.pos) return;
+  const z = Number.isFinite(Number(scale ?? c?.scale)) ? Number(scale ?? c?.scale) : 1;
+  const oy = Number.isFinite(Number(y ?? c?.y)) ? Number(y ?? c?.y) : 0;
+  activeStageL2d.pos.style.transform = `translate3d(0, ${(-oy * 35).toFixed(2)}%, 0) scale(${z})`;
 }
 
 const STAGE_SPRITE_ACT_ALIAS = {
@@ -1561,72 +1808,318 @@ const STAGE_SPRITE_ACT_ALIAS = {
 
 function playStageSpriteAct(el, name, strength = 1) {
   if (!el) return;
+  el.getAnimations?.().forEach((a) => a.cancel());
   const s = Math.min(1.5, Math.max(0.25, Number(strength) || 1));
   const key = STAGE_SPRITE_ACT_ALIAS[name] ?? name;
-  const frames = {
-    nod: [
-      { transform: "translate3d(0,0,0) rotate(0deg)" },
-      { transform: `translate3d(0,${Math.round(14 * s)}px,0) rotate(${(1.2 * s).toFixed(2)}deg)` },
-      { transform: "translate3d(0,0,0) rotate(0deg)" },
-    ],
-    shake: [
-      { transform: "translate3d(0,0,0)" },
-      { transform: `translate3d(${-Math.round(12 * s)}px,0,0)` },
-      { transform: `translate3d(${Math.round(12 * s)}px,0,0)` },
-      { transform: `translate3d(${-Math.round(7 * s)}px,0,0)` },
-      { transform: "translate3d(0,0,0)" },
-    ],
-    tilt: [
-      { transform: "rotate(0deg)" },
-      { transform: `rotate(${(5.5 * s).toFixed(2)}deg)` },
-      { transform: "rotate(0deg)" },
-    ],
-    hop: [
-      { transform: "translate3d(0,0,0) scale(1,1)" },
-      { transform: `translate3d(0,${-Math.round(24 * s)}px,0) scale(${(1 - 0.02 * s).toFixed(3)},${(1 + 0.03 * s).toFixed(3)})` },
-      { transform: "translate3d(0,0,0) scale(1,1)" },
-    ],
-    shy: [
-      { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
-      { transform: `translate3d(0,${Math.round(8 * s)}px,0) rotate(${(-3.2 * s).toFixed(2)}deg) scale(${(1 - 0.025 * s).toFixed(3)})` },
-      { transform: "translate3d(0,0,0) rotate(0deg) scale(1)" },
-    ],
-    approach: [
-      { transform: "translate3d(0,0,0) scale(1)" },
-      { transform: `translate3d(0,${Math.round(6 * s)}px,0) scale(${(1 + 0.045 * s).toFixed(3)})` },
-      { transform: "translate3d(0,0,0) scale(1)" },
-    ],
-    stepBack: [
-      { transform: "translate3d(0,0,0) scale(1)" },
-      { transform: `translate3d(0,${-Math.round(5 * s)}px,0) scale(${(1 - 0.045 * s).toFixed(3)})` },
-      { transform: "translate3d(0,0,0) scale(1)" },
-    ],
-    startle: [
-      { transform: "translate3d(0,0,0) scale(1)" },
-      { transform: `translate3d(0,${-Math.round(18 * s)}px,0) scale(${(1 + 0.02 * s).toFixed(3)})` },
-      { transform: "translate3d(0,0,0) scale(1)" },
-    ],
-    gasp: [
-      { transform: "translate3d(0,0,0) scale(1)" },
-      { transform: `translate3d(0,${-Math.round(14 * s)}px,0) scale(${(1 + 0.02 * s).toFixed(3)})` },
-      { transform: "translate3d(0,0,0) scale(1)" },
-    ],
-    flinch: [
-      { transform: "translate3d(0,0,0) scale(1)" },
-      { transform: `translate3d(${-Math.round(8 * s)}px,${Math.round(12 * s)}px,0) scale(${(1 - 0.03 * s).toFixed(3)})` },
-      { transform: "translate3d(0,0,0) scale(1)" },
-    ],
-    tremble: [
-      { transform: "translate3d(0,0,0)" },
-      { transform: `translate3d(${-Math.round(5 * s)}px,0,0)` },
-      { transform: `translate3d(${Math.round(5 * s)}px,0,0)` },
-      { transform: `translate3d(${-Math.round(4 * s)}px,0,0)` },
-      { transform: `translate3d(${Math.round(4 * s)}px,0,0)` },
-      { transform: "translate3d(0,0,0)" },
-    ],
+  const specs = {
+    nod: {
+      duration: 520,
+      frames: [
+        { transform: "translate3d(0,0,0) rotate(0deg)", offset: 0 },
+        { transform: `translate3d(0,${Math.round(16 * s)}px,0) rotate(${(1.5 * s).toFixed(2)}deg)`, offset: 0.38 },
+        { transform: "translate3d(0,0,0) rotate(0deg)", offset: 1 },
+      ],
+    },
+    shake: {
+      duration: 640,
+      frames: [
+        { transform: "translate3d(0,0,0) rotate(0deg)", offset: 0 },
+        { transform: `translate3d(${-Math.round(18 * s)}px,0,0) rotate(${(-2.2 * s).toFixed(2)}deg)`, offset: 0.18 },
+        { transform: `translate3d(${Math.round(18 * s)}px,0,0) rotate(${(2.2 * s).toFixed(2)}deg)`, offset: 0.42 },
+        { transform: `translate3d(${-Math.round(12 * s)}px,0,0) rotate(${(-1.4 * s).toFixed(2)}deg)`, offset: 0.66 },
+        { transform: `translate3d(${Math.round(6 * s)}px,0,0) rotate(${(0.7 * s).toFixed(2)}deg)`, offset: 0.84 },
+        { transform: "translate3d(0,0,0) rotate(0deg)", offset: 1 },
+      ],
+    },
+    tilt: {
+      duration: 850,
+      frames: [
+        { transform: "rotate(0deg)", offset: 0 },
+        { transform: `rotate(${(6 * s).toFixed(2)}deg)`, offset: 0.25 },
+        { transform: `rotate(${(6 * s).toFixed(2)}deg)`, offset: 0.68 },
+        { transform: "rotate(0deg)", offset: 1 },
+      ],
+    },
+    hop: {
+      duration: 620,
+      frames: [
+        { transform: "translate3d(0,0,0) scale(1,1)", offset: 0 },
+        { transform: `translate3d(0,${Math.round(5 * s)}px,0) scale(${(1 + 0.03 * s).toFixed(3)},${(1 - 0.04 * s).toFixed(3)})`, offset: 0.14 },
+        { transform: `translate3d(0,${-Math.round(44 * s)}px,0) scale(${(1 - 0.035 * s).toFixed(3)},${(1 + 0.05 * s).toFixed(3)})`, offset: 0.46 },
+        { transform: `translate3d(0,${Math.round(6 * s)}px,0) scale(${(1 + 0.03 * s).toFixed(3)},${(1 - 0.03 * s).toFixed(3)})`, offset: 0.78 },
+        { transform: "translate3d(0,0,0) scale(1,1)", offset: 1 },
+      ],
+    },
+    shy: {
+      duration: 1150,
+      frames: [
+        { transform: "translate3d(0,0,0) rotate(0deg) scale(1)", offset: 0 },
+        { transform: `translate3d(${-Math.round(8 * s)}px,${Math.round(10 * s)}px,0) rotate(${(-4.2 * s).toFixed(2)}deg) scale(${(1 - 0.035 * s).toFixed(3)})`, offset: 0.24 },
+        { transform: `translate3d(${-Math.round(4 * s)}px,${Math.round(12 * s)}px,0) rotate(${(-3.4 * s).toFixed(2)}deg) scale(${(1 - 0.035 * s).toFixed(3)})`, offset: 0.52 },
+        { transform: `translate3d(${-Math.round(8 * s)}px,${Math.round(10 * s)}px,0) rotate(${(-4.2 * s).toFixed(2)}deg) scale(${(1 - 0.035 * s).toFixed(3)})`, offset: 0.74 },
+        { transform: "translate3d(0,0,0) rotate(0deg) scale(1)", offset: 1 },
+      ],
+    },
+    approach: {
+      duration: 1150,
+      frames: [
+        { transform: "translate3d(0,0,0) scale(1)", offset: 0 },
+        { transform: `translate3d(0,${(6 * s).toFixed(1)}%,0) scale(${(1 + 0.16 * s).toFixed(3)})`, offset: 0.28 },
+        { transform: `translate3d(0,${(6 * s).toFixed(1)}%,0) scale(${(1 + 0.16 * s).toFixed(3)})`, offset: 0.7 },
+        { transform: "translate3d(0,0,0) scale(1)", offset: 1 },
+      ],
+    },
+    stepBack: {
+      duration: 1150,
+      frames: [
+        { transform: "translate3d(0,0,0) scale(1)", offset: 0 },
+        { transform: `translate3d(0,${(-2.5 * s).toFixed(1)}%,0) scale(${(1 - 0.15 * s).toFixed(3)})`, offset: 0.28 },
+        { transform: `translate3d(0,${(-2.5 * s).toFixed(1)}%,0) scale(${(1 - 0.15 * s).toFixed(3)})`, offset: 0.7 },
+        { transform: "translate3d(0,0,0) scale(1)", offset: 1 },
+      ],
+    },
+    startle: {
+      duration: 740,
+      frames: [
+        { transform: "translate3d(0,0,0) scale(1)", offset: 0 },
+        { transform: `translate3d(0,${-Math.round(28 * s)}px,0) scale(${(1 + 0.045 * s).toFixed(3)})`, offset: 0.14 },
+        { transform: `translate3d(${-Math.round(5 * s)}px,${-Math.round(18 * s)}px,0) scale(${(1 + 0.03 * s).toFixed(3)})`, offset: 0.26 },
+        { transform: `translate3d(${Math.round(5 * s)}px,${-Math.round(18 * s)}px,0) scale(${(1 + 0.03 * s).toFixed(3)})`, offset: 0.38 },
+        { transform: `translate3d(0,${-Math.round(14 * s)}px,0) scale(${(1 + 0.02 * s).toFixed(3)})`, offset: 0.52 },
+        { transform: "translate3d(0,0,0) scale(1)", offset: 1 },
+      ],
+    },
+    gasp: {
+      duration: 620,
+      frames: [
+        { transform: "translate3d(0,0,0) scale(1)", offset: 0 },
+        { transform: `translate3d(0,${-Math.round(18 * s)}px,0) scale(${(1 + 0.03 * s).toFixed(3)})`, offset: 0.2 },
+        { transform: "translate3d(0,0,0) scale(1)", offset: 1 },
+      ],
+    },
+    flinch: {
+      duration: 620,
+      frames: [
+        { transform: "translate3d(0,0,0) scale(1)", offset: 0 },
+        { transform: `translate3d(${-Math.round(12 * s)}px,${Math.round(12 * s)}px,0) scale(${(1 - 0.04 * s).toFixed(3)})`, offset: 0.22 },
+        { transform: "translate3d(0,0,0) scale(1)", offset: 1 },
+      ],
+    },
+    tremble: {
+      duration: 520,
+      frames: [
+        { transform: "translate3d(0,0,0)" },
+        { transform: `translate3d(${-Math.round(6 * s)}px,0,0)` },
+        { transform: `translate3d(${Math.round(6 * s)}px,0,0)` },
+        { transform: `translate3d(${-Math.round(5 * s)}px,0,0)` },
+        { transform: `translate3d(${Math.round(5 * s)}px,0,0)` },
+        { transform: "translate3d(0,0,0)" },
+      ],
+    },
   }[key];
-  if (!frames) return;
-  el.animate(frames, { duration: key === "shake" || key === "tremble" ? 340 : 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  if (!specs) return;
+  el.animate(specs.frames, { duration: specs.duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+}
+
+let activeL2dActionStop = null;
+
+function stopL2dAction() {
+  if (activeL2dActionStop) {
+    const fn = activeL2dActionStop;
+    activeL2dActionStop = null;
+    fn();
+  }
+}
+
+function l2dParamMax(l2d, key, fallback) {
+  try {
+    const defs = l2d?.iframe?.contentWindow?.L2D_CONFIG?.paramDefs;
+    if (Array.isArray(defs)) {
+      const d = defs.find((x) => x.key === key);
+      if (d && Number.isFinite(Number(d.max)) && Number(d.max) > 0) return Number(d.max);
+    }
+  } catch {}
+  return fallback;
+}
+
+/**
+ * Drives distinct Live2D skeletal/facial parameters + coordinated stage transform
+ * for actions beyond the 3 built-in motions (nod / tilt / breeze).
+ */
+function playL2dAction(l2d, name, strength = 1) {
+  stopL2dAction();
+  if (!l2d?.anim) return;
+  const s = Math.min(1.4, Math.max(0.35, Number(strength) || 1));
+  const anim = l2d.anim;
+  const send = l2d.sendL2d;
+  const maxX = Math.min(20, l2dParamMax(l2d, "angleX", 5));
+  const maxY = Math.min(16, l2dParamMax(l2d, "angleY", 5));
+  const maxZ = Math.min(16, l2dParamMax(l2d, "angleZ", 5));
+  const maxBody = Math.min(12, l2dParamMax(l2d, "bodyAngle", 5));
+  const smooth = (a, b, x) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const holdEnv = (u, r = 0.24, f = 0.72) => smooth(0, r, u) * (1 - smooth(f, 1, u));
+
+  let keepBlush = false;
+  try {
+    keepBlush = l2d.iframe?.contentWindow?.L2D?.getExpression?.() === "shy";
+  } catch {}
+
+  const actions = {
+    shake: {
+      duration: 840,
+      params: ["angleX", "angleZ", "bodyAngle", "eyeBallX", "wind"],
+      frame(u) {
+        const env = Math.sin(u * Math.PI) * (1 - u * 0.25);
+        const wave = Math.sin(u * Math.PI * 4.5);
+        const x = -wave * env * s;
+        send("setParam", "angleX", x * maxX * 1.0);
+        send("setParam", "angleZ", x * maxZ * 0.32);
+        send("setParam", "bodyAngle", x * maxBody * 0.28);
+        send("setParam", "eyeBallX", -x * 0.45);
+        send("setParam", "wind", 0.14 + Math.abs(x) * 0.35);
+        anim.style.transform = `translate3d(${(x * 7).toFixed(1)}px, 0, 0) rotate(${(x * 1.1).toFixed(2)}deg)`;
+      },
+    },
+    hop: {
+      duration: 660,
+      params: ["angleY", "angleZ", "bodyAngle", "wind"],
+      frame(u) {
+        let ty = 0;
+        let sx = 1;
+        let sy = 1;
+        let headY = 0;
+        let headZ = 0;
+        if (u < 0.15) {
+          const k = smooth(0, 0.15, u);
+          ty = 6 * k * s;
+          sx = 1 + 0.03 * k * s;
+          sy = 1 - 0.04 * k * s;
+          headY = -0.4 * k * s;
+        } else if (u < 0.5) {
+          const k = Math.sin(((u - 0.15) / 0.35) * Math.PI * 0.5);
+          ty = (6 - 54 * k) * s;
+          sx = 1 - 0.035 * k * s;
+          sy = 1 + 0.05 * k * s;
+          headY = 0.85 * k * s;
+          headZ = 0.35 * k * s;
+        } else if (u < 0.8) {
+          const k = (u - 0.5) / 0.3;
+          const drop = smooth(0, 0.75, k);
+          const land = Math.sin(k * Math.PI);
+          ty = (-48 * (1 - drop) + 7 * land) * s;
+          sx = 1 + 0.035 * land * s;
+          sy = 1 - 0.04 * land * s;
+          headY = (0.85 * (1 - drop) - 0.25 * land) * s;
+          headZ = 0.35 * (1 - drop) * s;
+        } else {
+          const k = 1 - smooth(0.8, 1, u);
+          ty = 4 * k * s;
+          sx = 1 + 0.015 * k * s;
+          sy = 1 - 0.015 * k * s;
+          headY = -0.15 * k * s;
+        }
+        send("setParam", "angleY", headY * maxY);
+        send("setParam", "angleZ", headZ * maxZ);
+        send("setParam", "bodyAngle", headZ * maxBody * 0.5);
+        send("setParam", "wind", 0.14 + Math.max(0, -ty / 48) * 0.55);
+        anim.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+      },
+    },
+    shy: {
+      duration: 1380,
+      params: ["angleX", "angleY", "angleZ", "bodyAngle", "eyeBallX", "eyeBallY", ...(keepBlush ? [] : ["blush"])],
+      frame(u) {
+        const h = holdEnv(u, 0.22, 0.72) * s;
+        const fidget = Math.sin(u * Math.PI * 4) * h * 0.14;
+        send("setParam", "angleZ", (-0.95 * h + fidget) * maxZ);
+        send("setParam", "angleY", -0.85 * h * maxY);
+        send("setParam", "angleX", -0.75 * h * maxX);
+        send("setParam", "bodyAngle", (-0.75 * h + fidget) * maxBody);
+        send("setParam", "eyeBallX", -0.55 * h);
+        send("setParam", "eyeBallY", -0.35 * h);
+        if (!keepBlush) send("setParam", "blush", Math.min(1, h * 0.92));
+        anim.style.transform = `translate3d(${(-8 * h + fidget * 14).toFixed(1)}px, ${(10 * h).toFixed(1)}px, 0) rotate(${(-2.6 * h).toFixed(2)}deg) scale(${(1 - 0.035 * h).toFixed(3)})`;
+      },
+    },
+    startle: {
+      duration: 840,
+      params: ["angleY", "angleZ", "bodyAngle", "eyeLOpen", "eyeROpen", "mouthOpen", "wind"],
+      frame(u) {
+        const jolt = u < 0.14 ? smooth(0, 0.14, u) : 1 - smooth(0.38, 1, u);
+        const shiver = u >= 0.12 && u <= 0.44 ? Math.sin((u - 0.12) * Math.PI * 12) * (1 - (u - 0.12) / 0.32) : 0;
+        const gasp = u < 0.18 ? smooth(0, 0.18, u) : 1 - smooth(0.24, 0.65, u);
+        send("setParam", "angleY", 0.9 * jolt * s * maxY);
+        send("setParam", "angleZ", (-0.5 * jolt + shiver * 0.25) * s * maxZ);
+        send("setParam", "bodyAngle", -0.35 * jolt * s * maxBody);
+        send("setParam", "eyeLOpen", 1);
+        send("setParam", "eyeROpen", 1);
+        send("setParam", "mouthOpen", Math.max(0, Math.min(0.6, gasp * 0.55 * s)));
+        send("setParam", "wind", 0.14 + jolt * 0.55);
+        const tx = shiver * 6 * s;
+        const ty = -26 * jolt * s;
+        const sc = 1 + 0.045 * jolt * s;
+        anim.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+      },
+    },
+    approach: {
+      duration: 1280,
+      params: ["angleY", "angleZ", "bodyAngle", "eyeBallY"],
+      frame(u) {
+        const h = holdEnv(u, 0.26, 0.7) * s;
+        send("setParam", "angleY", 0.48 * h * maxY);
+        send("setParam", "angleZ", 0.55 * h * maxZ);
+        send("setParam", "bodyAngle", 0.45 * h * maxBody);
+        send("setParam", "eyeBallY", 0.16 * h);
+        anim.style.transform = `translate3d(0, ${(6.5 * h).toFixed(2)}%, 0) scale(${(1 + 0.2 * h).toFixed(3)})`;
+      },
+    },
+    stepBack: {
+      duration: 1280,
+      params: ["angleX", "angleY", "angleZ", "bodyAngle"],
+      frame(u) {
+        const h = holdEnv(u, 0.26, 0.7) * s;
+        send("setParam", "angleX", 0.55 * h * maxX);
+        send("setParam", "angleY", -0.45 * h * maxY);
+        send("setParam", "angleZ", -0.35 * h * maxZ);
+        send("setParam", "bodyAngle", -0.6 * h * maxBody);
+        anim.style.transform = `translate3d(0, ${(-2.5 * h).toFixed(2)}%, 0) scale(${(1 - 0.18 * h).toFixed(3)})`;
+      },
+    },
+  };
+
+  const spec = actions[name];
+  if (!spec) {
+    playStageSpriteAct(anim, name, strength);
+    return;
+  }
+
+  let rafId = 0;
+  let stopped = false;
+  const start = performance.now();
+  const cleanup = () => {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(rafId);
+    anim.style.transform = "";
+    for (const k of spec.params) send("releaseParam", k);
+    if (activeL2dActionStop === cleanup) activeL2dActionStop = null;
+  };
+  activeL2dActionStop = cleanup;
+
+  const step = (now) => {
+    if (stopped || !anim.isConnected) {
+      cleanup();
+      return;
+    }
+    const u = Math.min(1, (now - start) / spec.duration);
+    spec.frame(u);
+    if (u >= 1) cleanup();
+    else rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
 }
 
 function detail(c) {
@@ -1637,7 +2130,7 @@ function detail(c) {
     const prevScroll = inspector.scrollTop;
     stage.className = `stage bg-${state.bgMode}`;
     stage.style.setProperty("--who", c.color ?? COLORS[0]);
-    stage.replaceChildren(...stageParts(c, draw));
+    stage.replaceChildren(...stageParts(c, stage, draw));
     inspector.replaceChildren(...inspectorParts(c, stage, draw));
     if (prevScroll > 0) inspector.scrollTop = prevScroll;
   };
@@ -1649,8 +2142,10 @@ function detail(c) {
 // ---------------------------------------------------------------------------
 // Center Stage: Pure Preview & Tryout Controls
 
-function stageParts(c, draw) {
+function stageParts(c, stage, draw) {
+  stopL2dAction();
   activeStageSprite = null;
+  activeStageL2d = null;
   closeActPopover?.();
   const iconBtn = (icon, label, active, onclick) =>
     h(
@@ -1666,26 +2161,58 @@ function stageParts(c, draw) {
       icon,
     );
 
-  const bgSegment = () =>
-    h(
-      "div",
-      { class: "stage-seg" },
-      ...Object.entries(t.bgModes).map(([mode, label]) =>
+  const bgImg = h("img", { class: "stage-bg-img", alt: "", "aria-hidden": "true", hidden: !state.stageBg });
+  const syncStageBg = () => {
+    const selectedBg = state.stageBg && state.bgs.includes(state.stageBg) ? state.stageBg : "";
+    if (selectedBg) {
+      bgImg.hidden = false;
+      bgUrlFor(selectedBg).then((url) => {
+        if (url && bgImg.isConnected && state.stageBg === selectedBg) bgImg.src = url;
+      });
+    } else {
+      bgImg.hidden = true;
+      bgImg.removeAttribute("src");
+    }
+    for (const btn of stage.querySelectorAll(".stage-seg-btn")) {
+      const on = !selectedBg && btn.dataset.bg === state.bgMode;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", String(on));
+    }
+    for (const card of stage.querySelectorAll(".scene-card[data-bg-path]")) {
+      const on = card.dataset.bgPath === selectedBg;
+      card.classList.toggle("on", on);
+      card.setAttribute("aria-pressed", String(on));
+    }
+    if (activeStageL2d) activeStageL2d.sendL2d("setTimeOfDay", timeOfDayForBg(selectedBg));
+  };
+  stage._syncStageBg = syncStageBg;
+  if (state.stageBg) syncStageBg();
+
+  const bgSegment = () => {
+    const seg = h("div", { class: "stage-seg" });
+    for (const [mode, label] of Object.entries(t.bgModes)) {
+      seg.append(
         h(
           "button",
           {
-            class: "stage-seg-btn" + (state.bgMode === mode ? " on" : ""),
+            class: "stage-seg-btn" + (!state.stageBg && state.bgMode === mode ? " on" : ""),
             type: "button",
-            "aria-pressed": String(state.bgMode === mode),
+            "data-bg": mode,
+            "aria-pressed": String(!state.stageBg && state.bgMode === mode),
             onclick: () => {
               state.bgMode = mode;
-              draw();
+              saveUiPrefs();
+              stage.className = `stage bg-${state.bgMode}`;
+              if (state.stageBg) state.stageBg = "";
+              syncStageBg();
             },
           },
           label,
         ),
-      ),
-    );
+      );
+    }
+    return seg;
+  };
 
   const buildDialogueOverlay = () => {
     if (!state.showDialogue) return undefined;
@@ -1699,6 +2226,55 @@ function stageParts(c, draw) {
     applyDialogueThemeToBox(box, state.theme);
     return h("div", { class: "stage-dialogue", "aria-hidden": "true" }, box);
   };
+
+  const syncDialogue = () => {
+    const vp = stage.querySelector(".stage-viewport");
+    if (vp) {
+      const existing = vp.querySelector(".stage-dialogue");
+      const canShow = !c.model || isHtmlModel(c.model) || hasSprites(c) || loaded.model === c.model && Boolean(loaded.info);
+      if (state.showDialogue && canShow) {
+        if (!existing) {
+          const overlay = buildDialogueOverlay();
+          const note = vp.querySelector(".stage-note");
+          if (overlay) {
+            if (note) vp.insertBefore(overlay, note);
+            else vp.append(overlay);
+          }
+        }
+      } else if (existing) {
+        existing.remove();
+      }
+    }
+    const btn = stage.querySelector('.stage-icon-btn[data-role="dialogue"]');
+    if (btn) {
+      btn.classList.toggle("on", state.showDialogue);
+      btn.setAttribute("aria-pressed", String(Boolean(state.showDialogue)));
+    }
+  };
+  stage._syncDialogue = syncDialogue;
+
+  const dialogueBtn = () =>
+    h(
+      "button",
+      {
+        class: "stage-icon-btn" + (state.showDialogue ? " on" : ""),
+        type: "button",
+        "data-role": "dialogue",
+        title: t.dialoguePreview,
+        "aria-label": t.dialoguePreview,
+        "aria-pressed": String(Boolean(state.showDialogue)),
+        onclick: () => {
+          state.showDialogue = !state.showDialogue;
+          syncDialogue();
+        },
+      },
+      dialogueIcon(),
+    );
+
+  const sendChatBtn = () =>
+    iconBtn(sendChatIcon(), t.sendToChat, undefined, () => {
+      sendCharacterToChat(c);
+    });
 
   const attachStageDrop = (vp) => {
     bindFileDropZone(vp, (files) => handleImportedFiles(files, { mode: "replace", target: c, allowImages: true }));
@@ -1727,10 +2303,8 @@ function stageParts(c, draw) {
       { class: "stage-bar", role: "toolbar", "aria-label": t.bgLabel },
       bgSegment(),
       h("span", { class: "stage-divider", "aria-hidden": "true" }),
-      iconBtn(dialogueIcon(), t.dialoguePreview, state.showDialogue, () => {
-        state.showDialogue = !state.showDialogue;
-        draw();
-      }),
+      dialogueBtn(),
+      sendChatBtn(),
       iconBtn(pose.paused ? playIcon() : pauseIcon(), pose.paused ? t.play : t.pause, pose.paused, () => {
         pose.paused = !pose.paused;
         draw();
@@ -1741,14 +2315,17 @@ function stageParts(c, draw) {
       }),
     );
 
-    const dock = stagePreviewDock(c, null, draw, false, sprites);
-    const viewport = attachStageDrop(h("div", { class: "stage-viewport" }, wrap, toolbar, buildDialogueOverlay()));
+    const dock = stagePreviewDock(c, null, draw, false, sprites, stage);
+    const viewport = attachStageDrop(h("div", { class: "stage-viewport" }, bgImg, wrap, toolbar, buildDialogueOverlay()));
     return [viewport, dock].filter(Boolean);
   }
 
   // Single-file HTML Live2D player mode (*_live2d.html)
   if (isHtmlModel(c.model)) {
     const iframe = h("iframe", { class: "stage-l2d-frame", allowtransparency: "true", title: c.name });
+    const anim = h("div", { class: "stage-l2d-anim" }, iframe);
+    const pos = h("div", { class: "stage-l2d-pos" }, anim);
+    const wrap = h("div", { class: "stage-l2d-wrap" }, pos);
     const note = h("div", { class: "stage-note" }, t.loading);
     const sendL2d = (method, ...args) => {
       try {
@@ -1762,10 +2339,12 @@ function stageParts(c, draw) {
         iframe.contentWindow?.postMessage({ galL2d: 1, method, args }, "*");
       } catch {}
     };
+    activeStageL2d = { wrap, pos, anim, iframe, sendL2d };
+    applyStageL2dFraming(c);
     iframe.addEventListener("load", () => {
       note.remove();
       if (c.live2d?.tintBias) sendL2d("setTintBias", ...c.live2d.tintBias);
-      sendL2d("setTimeOfDay", 0);
+      sendL2d("setTimeOfDay", timeOfDayForBg(state.stageBg));
       if (c.live2d?.defaultExpr) sendL2d("setExpression", c.live2d.defaultExpr);
     });
     host.files
@@ -1787,15 +2366,19 @@ function stageParts(c, draw) {
       { class: "stage-bar", role: "toolbar", "aria-label": t.bgLabel },
       bgSegment(),
       h("span", { class: "stage-divider", "aria-hidden": "true" }),
-      iconBtn(dialogueIcon(), t.dialoguePreview, state.showDialogue, () => {
-        state.showDialogue = !state.showDialogue;
-        draw();
-      }),
+      dialogueBtn(),
+      sendChatBtn(),
       iconBtn(resetIcon(), t.resetPose, undefined, () => {
         pose.expr = null;
-        sendL2d("setTimeOfDay", 0);
+        stopL2dAction();
+        stopAllSpeech();
+        sendL2d("setTimeOfDay", timeOfDayForBg(state.stageBg));
         sendL2d("setExpression", c.live2d?.defaultExpr || "normal");
-        draw();
+        for (const chip of stage.querySelectorAll(".stage-dock .chip[data-expr]")) {
+          const isNormal = chip.dataset.expr === "normal";
+          chip.classList.toggle("on", isNormal);
+          chip.setAttribute("aria-pressed", String(isNormal));
+        }
       }),
     );
 
@@ -1811,31 +2394,41 @@ function stageParts(c, draw) {
       ["closed", isZh ? "闭眼" : "Closed"],
       ["talk", isZh ? "说话" : "Talk"],
     ];
+    const l2dNativeMoves = new Set(["nod", "tilt", "breeze"]);
     const l2dMoves = [
       ["nod", actionNames.nod ?? (isZh ? "点头" : "Nod")],
       ["tilt", actionNames.tilt ?? (isZh ? "歪头" : "Tilt")],
       ["breeze", isZh ? "微风" : "Breeze"],
+      ["shake", actionNames.shake ?? (isZh ? "摇头" : "Shake head")],
+      ["hop", actionNames.hop ?? (isZh ? "跳一下" : "Hop")],
+      ["shy", actionNames.shy ?? (isZh ? "害羞" : "Shy")],
+      ["startle", actionNames.startle ?? (isZh ? "一惊" : "Startle")],
+      ["approach", actionNames.approach ?? (isZh ? "凑近" : "Step closer")],
+      ["stepBack", actionNames.stepBack ?? (isZh ? "后退" : "Step back")],
     ];
     const buildL2dDock = (entering = false) => {
       if (!state.dockOpen) {
-        return h(
+        const pill = h(
           "button",
           {
             class: "stage-dock-pill" + (entering ? " is-entering" : ""),
             type: "button",
             onclick: () => {
               state.dockOpen = true;
-              draw();
+              saveUiPrefs();
+              if (pill.isConnected) pill.replaceWith(buildL2dDock(true));
             },
           },
           chevronUpIcon(),
           h("span", {}, t.expandDock),
         );
+        return pill;
       }
-      const l2dTabs = ["expr", "act"];
+      const l2dTabs = ["expr", "act", ...(state.bgs.length ? ["scene"] : [])];
       const activeTab = l2dTabs.includes(state.previewTab) ? state.previewTab : "expr";
       const dockBody = h("div", { class: "dock-body" });
       const buildL2dBody = (tab) => {
+        if (tab === "scene") return buildSceneFilmstrip(stage);
         if (tab === "act") {
           return dockScrollRow(
             ...l2dMoves.map(([id, label]) =>
@@ -1844,7 +2437,14 @@ function stageParts(c, draw) {
                 {
                   class: "btn action-btn",
                   type: "button",
-                  onclick: () => sendL2d("playMotion", id),
+                  onclick: () => {
+                    if (l2dNativeMoves.has(id)) {
+                      stopL2dAction();
+                      sendL2d("playMotion", id);
+                    } else {
+                      playL2dAction(activeStageL2d, id, 1);
+                    }
+                  },
                 },
                 actionIcons[id] ? h("span", { class: "btn-icon" }, actionIcons[id]()) : undefined,
                 h("span", {}, label),
@@ -1861,6 +2461,7 @@ function stageParts(c, draw) {
               {
                 class: "chip" + (on ? " on" : ""),
                 type: "button",
+                "data-expr": id,
                 "aria-pressed": String(on),
                 onclick: (event) => {
                   pose.expr = id === "normal" ? null : id;
@@ -1894,15 +2495,16 @@ function stageParts(c, draw) {
                 btn.classList.toggle("on", on);
                 btn.setAttribute("aria-selected", String(on));
               });
-              dockBody.replaceChildren(h("div", { class: "dock-pane is-entering" }, buildL2dBody(key)));
+              dockBody.replaceChildren(wrapDockPane(buildL2dBody(key), true));
             },
           },
           t.dockTabs[key],
           key === "act" ? h("span", { class: "dock-tab-count" }, String(l2dMoves.length)) : undefined,
+          key === "scene" ? h("span", { class: "dock-tab-count" }, String(state.bgs.length)) : undefined,
         ),
       );
-      dockBody.replaceChildren(h("div", { class: "dock-pane" }, buildL2dBody(activeTab)));
-      return h(
+      dockBody.replaceChildren(wrapDockPane(buildL2dBody(activeTab)));
+      const dock = h(
         "div",
         { class: "stage-dock" + (entering ? " is-entering" : "") },
         h(
@@ -1919,7 +2521,8 @@ function stageParts(c, draw) {
               "aria-label": t.collapseDock,
               onclick: () => {
                 state.dockOpen = false;
-                draw();
+                saveUiPrefs();
+                if (dock.isConnected) dock.replaceWith(buildL2dDock(true));
               },
             },
             chevronDownIcon(),
@@ -1927,15 +2530,15 @@ function stageParts(c, draw) {
         ),
         dockBody,
       );
+      return dock;
     };
     const l2dDock = buildL2dDock();
-    const wrap = h("div", { class: "stage-l2d-wrap" }, iframe);
-    const viewport = attachStageDrop(h("div", { class: "stage-viewport" }, wrap, toolbar, buildDialogueOverlay(), note));
+    const viewport = attachStageDrop(h("div", { class: "stage-viewport" }, bgImg, wrap, toolbar, buildDialogueOverlay(), note));
     return [viewport, l2dDock];
   }
 
   if (!c.model) {
-    return [attachStageDrop(h("div", { class: "stage-viewport" }, h("div", { class: "stage-note" }, t.noModel), buildDialogueOverlay()))];
+    return [attachStageDrop(h("div", { class: "stage-viewport" }, bgImg, h("div", { class: "stage-note" }, t.noModel), buildDialogueOverlay()))];
   }
   if (!player) return [h("div", { class: "stage-viewport" }, h("div", { class: "stage-note" }, t.unsupported))];
   const status = loaded.error ? t.loadFailed(loaded.error) : loaded.info ? "" : t.loading;
@@ -1947,10 +2550,8 @@ function stageParts(c, draw) {
         { class: "stage-bar", role: "toolbar", "aria-label": t.bgLabel },
         bgSegment(),
         h("span", { class: "stage-divider", "aria-hidden": "true" }),
-        iconBtn(dialogueIcon(), t.dialoguePreview, state.showDialogue, () => {
-          state.showDialogue = !state.showDialogue;
-          draw();
-        }),
+        dialogueBtn(),
+        sendChatBtn(),
         iconBtn(pose.paused ? playIcon() : pauseIcon(), pose.paused ? t.play : t.pause, pose.paused, () => {
           pose.paused = !pose.paused;
           if (pose.paused) player.pause();
@@ -2031,11 +2632,12 @@ function stageParts(c, draw) {
         )
       : undefined;
 
-  const dock = info ? stagePreviewDock(c, info, draw) : undefined;
+  const dock = info ? stagePreviewDock(c, info, draw, false, null, stage) : undefined;
   const viewport = attachStageDrop(
     h(
       "div",
       { class: "stage-viewport" },
+      bgImg,
       stageCanvas,
       toolbar,
       partsHint,
@@ -2046,15 +2648,68 @@ function stageParts(c, draw) {
   return [viewport, dock].filter(Boolean);
 }
 
+/** Horizontal 16:9 scene background filmstrip rendered inside the bottom dock's Scene tab. */
+function buildSceneFilmstrip(stage) {
+  const row = dockScrollRow();
+  row.classList.add("scene-filmstrip");
+  const pick = (path) => () => {
+    state.stageBg = path;
+    stage?._syncStageBg?.();
+  };
+  row.append(
+    h(
+      "button",
+      {
+        class: "scene-card scene-card-none" + (!state.stageBg ? " on" : ""),
+        type: "button",
+        "data-bg-path": "",
+        "aria-pressed": String(!state.stageBg),
+        title: t.sceneBgNone,
+        onclick: pick(""),
+      },
+      imageIcon(),
+      h("span", {}, t.sceneBgNone),
+    ),
+  );
+  for (const path of state.bgs) {
+    const raw = path.split("/").pop().replace(/\.[^.]+$/, "");
+    const tod = timeOfDayForBg(path);
+    const todKey = tod === 2 ? "night" : tod === 1 ? "dusk" : "day";
+    const todIcon = tod === 2 ? moonSmallIcon() : tod === 1 ? sunsetSmallIcon() : sunSmallIcon();
+    const img = h("img", { class: "scene-card-img", alt: raw, decoding: "async" });
+    bgUrlFor(path).then((url) => {
+      if (url && img.isConnected) img.src = url;
+    });
+    row.append(
+      h(
+        "button",
+        {
+          class: "scene-card" + (state.stageBg === path ? " on" : ""),
+          type: "button",
+          "data-bg-path": path,
+          "aria-label": raw,
+          "aria-pressed": String(state.stageBg === path),
+          title: raw,
+          onclick: pick(path),
+        },
+        img,
+        h("span", { class: "scene-card-tod", "data-tod": todKey, "aria-hidden": "true" }, todIcon),
+      ),
+    );
+  }
+  return row;
+}
+
 /**
- * Bottom constant-height preview dock inside the character stage:
- * Expressions, Toggles, Moves (single-row quick bar + upward floating palette), Gaze/Doze, Mouth.
+ * Bottom preview dock inside the character stage:
+ * Expressions, Toggles, Moves (single-row quick bar + upward floating palette), Gaze/Doze, Mouth, Scene.
  */
-function stagePreviewDock(c, info, draw, entering = false, staticSprites = null) {
+function stagePreviewDock(c, info, draw, entering = false, staticSprites = null, stage = null) {
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const isStatic = Boolean(staticSprites);
   const hasToggles = Boolean(!isStatic && info?.toggles?.length);
-  const allowedTabs = isStatic ? ["expr", "act"] : Object.keys(t.dockTabs);
+  const baseTabs = isStatic ? ["expr", "act"] : Object.keys(t.dockTabs).filter((k) => k !== "scene");
+  const allowedTabs = state.bgs.length ? [...baseTabs, "scene"] : baseTabs;
   const activeTab = allowedTabs.includes(state.previewTab) ? state.previewTab : allowedTabs[0];
 
   if (!state.dockOpen) {
@@ -2071,7 +2726,8 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
           pill.classList.add("is-closing");
           const finish = () => {
             state.dockOpen = true;
-            if (pill.isConnected) pill.replaceWith(stagePreviewDock(c, info, draw, true, staticSprites));
+            saveUiPrefs();
+            if (pill.isConnected) pill.replaceWith(stagePreviewDock(c, info, draw, true, staticSprites, stage));
           };
           if (reducedMotion) finish();
           else setTimeout(finish, 120);
@@ -2122,6 +2778,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
   const buildBody = () => {
     closeActPopover?.();
     const tab = allowedTabs.includes(state.previewTab) ? state.previewTab : allowedTabs[0];
+    if (tab === "scene") return buildSceneFilmstrip(stage);
     if (tab === "expr") {
       const exprOptions = isStatic
         ? [
@@ -2517,6 +3174,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
   const tabCountFor = (key) => {
     if (key === "toggles" && hasToggles) return info.toggles.length;
     if (key === "act") return Object.keys(actionNames).length;
+    if (key === "scene") return state.bgs.length;
     return 0;
   };
   const tabButtons = tabEntries.map(([key, label]) => {
@@ -2536,7 +3194,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
             btn.classList.toggle("on", on);
             btn.setAttribute("aria-selected", String(on));
           });
-          dockBody.replaceChildren(h("div", { class: "dock-pane is-entering" }, buildBody()));
+          dockBody.replaceChildren(wrapDockPane(buildBody(), true));
         },
       },
       label,
@@ -2569,7 +3227,8 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
             dock.classList.add("is-closing");
             const finish = () => {
               state.dockOpen = false;
-              if (dock.isConnected) dock.replaceWith(stagePreviewDock(c, info, draw, true, staticSprites));
+              saveUiPrefs();
+              if (dock.isConnected) dock.replaceWith(stagePreviewDock(c, info, draw, true, staticSprites, stage));
             };
             if (reducedMotion) finish();
             else setTimeout(finish, 170);
@@ -2581,7 +3240,7 @@ function stagePreviewDock(c, info, draw, entering = false, staticSprites = null)
     dockBody,
   );
   dockEl = dock;
-  dockBody.replaceChildren(h("div", { class: "dock-pane" }, buildBody()));
+  dockBody.replaceChildren(wrapDockPane(buildBody()));
   return dock;
 }
 
@@ -2656,7 +3315,8 @@ function dialogueThemeCard(stage, draw, savedNote) {
   const ensurePreview = () => {
     if (!state.showDialogue) {
       state.showDialogue = true;
-      draw();
+      if (stage._syncDialogue) stage._syncDialogue();
+      else draw();
     }
   };
 
@@ -2832,7 +3492,8 @@ function dialogueThemeCard(stage, draw, savedNote) {
     state.openPanels.dialogueTheme = card.open;
     if (card.open && !state.showDialogue) {
       state.showDialogue = true;
-      draw();
+      if (stage._syncDialogue) stage._syncDialogue();
+      else draw();
     }
   });
   return card;
@@ -3110,13 +3771,16 @@ function sliderRow({ label, min, max, step, value, format, onInput, onChange }) 
 function buildEditorCards(c, info, savedNote, stage) {
   let timer;
   let noteTimer;
+  const isHtml = isHtmlModel(c.model);
+  const defScale = isHtml ? 1 : DEFAULT_SCALE;
+  const defY = isHtml ? 0 : DEFAULT_Y;
   const extra = loaded.model === c.model ? loaded.extra : undefined;
   const baseTuning = baseTuningForExtra(extra);
   const draft = {
     persona: c.persona ?? "",
     color: c.color ?? COLORS[0],
-    scale: Number.isFinite(Number(c.scale)) ? Number(c.scale) : DEFAULT_SCALE,
-    y: Number.isFinite(Number(c.y)) ? Number(c.y) : DEFAULT_Y,
+    scale: Number.isFinite(Number(c.scale)) ? Number(c.scale) : defScale,
+    y: Number.isFinite(Number(c.y)) ? Number(c.y) : defY,
     fit: c.fit ?? DEFAULT_FIT,
     tuning: sanitizeTuningForExtra(c.tuning, extra),
     tts: c.tts !== false,
@@ -3172,8 +3836,8 @@ function buildEditorCards(c, info, savedNote, stage) {
       if (!live) return;
       const nextPersona = draft.persona.trim();
       const nextColor = draft.color;
-      const nextScale = Math.abs(draft.scale - DEFAULT_SCALE) > 0.001 ? Math.round(draft.scale * 100) / 100 : undefined;
-      const nextY = Math.abs(draft.y - DEFAULT_Y) > 0.001 ? Math.round(draft.y * 100) / 100 : undefined;
+      const nextScale = Math.abs(draft.scale - defScale) > 0.001 ? Math.round(draft.scale * 100) / 100 : undefined;
+      const nextY = Math.abs(draft.y - defY) > 0.001 ? Math.round(draft.y * 100) / 100 : undefined;
       const nextFit = draft.fit && draft.fit !== DEFAULT_FIT ? draft.fit : undefined;
       const nextTuning = compactTuning(draft.tuning);
       const nextTts = draft.tts ? undefined : false;
@@ -3336,7 +4000,7 @@ function buildEditorCards(c, info, savedNote, stage) {
 
   const isLiveReady = Boolean(info && player);
   const isStatic = hasSprites(c);
-  if (isLiveReady || isStatic) {
+  if (isLiveReady || isStatic || isHtml) {
     // Card: Default Framing (open by default)
     const scaleCtrl = sliderRow({
       label: t.scale,
@@ -3348,6 +4012,7 @@ function buildEditorCards(c, info, savedNote, stage) {
       onInput: (v) => {
         draft.scale = v;
         if (isLiveReady) player.view.zoom = v;
+        else if (isHtml) applyStageL2dFraming(c, { scale: v, y: draft.y });
         else applyStageSpriteFraming(c, { scale: v, y: draft.y });
         save();
       },
@@ -3363,6 +4028,7 @@ function buildEditorCards(c, info, savedNote, stage) {
       onInput: (v) => {
         draft.y = v;
         if (isLiveReady) player.view.y = v;
+        else if (isHtml) applyStageL2dFraming(c, { scale: draft.scale, y: v });
         else applyStageSpriteFraming(c, { scale: draft.scale, y: v });
         save();
       },
@@ -3392,18 +4058,20 @@ function buildEditorCards(c, info, savedNote, stage) {
         class: "sub-reset-btn",
         type: "button",
         onclick: () => {
-          draft.scale = DEFAULT_SCALE;
-          draft.y = DEFAULT_Y;
+          draft.scale = defScale;
+          draft.y = defY;
           draft.fit = DEFAULT_FIT;
           pose.fit = DEFAULT_FIT;
-          scaleCtrl.setValue(DEFAULT_SCALE);
-          yCtrl.setValue(DEFAULT_Y);
+          scaleCtrl.setValue(defScale);
+          yCtrl.setValue(defY);
           if (isLiveReady) {
-            player.view.zoom = DEFAULT_SCALE;
-            player.view.y = DEFAULT_Y;
+            player.view.zoom = defScale;
+            player.view.y = defY;
             player.view.fit = DEFAULT_FIT;
+          } else if (isHtml) {
+            applyStageL2dFraming(c, { scale: defScale, y: defY });
           } else {
-            applyStageSpriteFraming(c, { scale: DEFAULT_SCALE, y: DEFAULT_Y });
+            applyStageSpriteFraming(c, { scale: defScale, y: defY });
           }
           if (fitBox) {
             const keys = Object.keys(t.fit);
@@ -3765,16 +4433,9 @@ function buildEditorCards(c, info, savedNote, stage) {
   return { profileBody, voiceCard, framingCard, effectsCard, tuningCard };
 }
 
-async function urlToThumbDataUrl(url) {
-  if (!url) return "";
+function imgToThumbDataUrl(img) {
+  if (!img?.complete || !img.naturalWidth) return "";
   try {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    await new Promise((resolve, reject) => {
-      img.onload = resolve;
-      img.onerror = reject;
-      img.src = url;
-    });
     const maxW = 320;
     const maxH = 480;
     const scale = Math.min(1, maxW / (img.naturalWidth || maxW), maxH / (img.naturalHeight || maxH));
@@ -3785,7 +4446,25 @@ async function urlToThumbDataUrl(url) {
     canvas.height = hPx;
     const ctx = canvas.getContext("2d");
     ctx.drawImage(img, 0, 0, w, hPx);
-    return canvas.toDataURL("image/webp", 0.86);
+    const webp = canvas.toDataURL("image/webp", 0.86);
+    if (/^data:image\/(png|jpeg|webp|gif);base64,/i.test(webp)) return webp;
+    return canvas.toDataURL("image/png");
+  } catch {
+    return "";
+  }
+}
+
+async function urlToThumbDataUrl(url) {
+  if (!url) return "";
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = url;
+    });
+    return imgToThumbDataUrl(img);
   } catch {
     return "";
   }
@@ -4131,25 +4810,31 @@ host.on("files", async ({ paths } = {}) => {
         p === CHARACTERS ||
         p === THEME_FILE ||
         p.startsWith("characters/") ||
-        p.startsWith("assets/voice/"),
+        p.startsWith("assets/voice/") ||
+        p.startsWith("assets/bg/"),
     )
   ) {
     return;
   }
   const before = JSON.stringify(state.file);
   const beforeVoices = JSON.stringify(state.voices);
+  const beforeBgs = JSON.stringify(state.bgs);
   const beforeTheme = state.themeCss;
   await read();
   const models = paths?.filter((p) => p.startsWith("characters/")) ?? [];
   for (const p of models) (avatars.delete(p), spriteUrls.delete(p));
   const voices = paths?.filter((p) => p.startsWith("assets/voice/")) ?? [];
   for (const p of voices) voiceUrls.delete(p);
+  const bgs = paths?.filter((p) => p.startsWith("assets/bg/")) ?? [];
+  for (const p of bgs) bgUrls.delete(p);
   if (
     JSON.stringify(state.file) !== before ||
     JSON.stringify(state.voices) !== beforeVoices ||
+    JSON.stringify(state.bgs) !== beforeBgs ||
     state.themeCss !== beforeTheme ||
     models.length ||
-    voices.length
+    voices.length ||
+    bgs.length
   ) {
     if (models.includes(loaded.model)) loaded = { model: undefined };
     render();
@@ -4157,6 +4842,7 @@ host.on("files", async ({ paths } = {}) => {
 });
 
 try {
+  await loadUiPrefs();
   await read();
   render();
 } catch (err) {

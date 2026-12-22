@@ -371,6 +371,7 @@ export default [
     agents: false,
     summary: "Read a UTF-8 project file or list a project folder for the Galgame panels",
     risk: "read",
+    scope: "project",
     input: {
       type: "object",
       properties: {
