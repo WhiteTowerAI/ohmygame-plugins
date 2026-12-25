@@ -43,7 +43,7 @@ describe("galgame", () => {
     assert.match(stdout, /No problems found\./, `checker reported issues:\n${stdout}`);
   });
 
-  it("reaches all five endings in the default template through valid player choices", async () => {
+  it("reaches all endings in the default template through valid player choices", async () => {
     const base = new URL("templates/galgame/", plugin);
     const game = JSON.parse(await readFile(new URL("game.json", base), "utf8"));
     const cast = castOf(JSON.parse(await readFile(new URL("characters.json", base), "utf8")));
@@ -81,15 +81,7 @@ describe("galgame", () => {
       assert.fail("story exceeded step guard");
     };
 
-    // 1. True End (dawn): comfort Emma -> greenhouse (trust Emma) -> corridor -> break shards -> break watch -> all accomplices
-    assert.equal(walk([0, 0, 0, 0, 0, 0, 0]), "dawn");
-    // 2. Bond End (midnight): comfort Emma -> greenhouse (trust Emma) -> archive -> break shards -> probe Emma -> take the blame
-    assert.equal(walk([0, 0, 0, 1, 0, 0, 1]), "midnight");
-    // 3. Bittersweet End (watch): calm crowd -> corridor -> archive -> logic rebuttal -> accept Yoha's confession
-    assert.equal(walk([1, 1, 1, 0, 2]), "watch");
-    // 4. Bad End (thorns): calm crowd -> corridor -> archive -> accuse Lilith immediately
-    assert.equal(walk([1, 1, 1, 1]), "thorns");
-    // 5. Normal/Sacrifice End (sacrifice): calm crowd -> greenhouse (note) -> corridor -> break shards -> break watch -> convict Emma
-    assert.equal(walk([1, 0, 1, 0, 0, 0, 1]), "sacrifice");
+    assert.equal(walk([0]), "ending_bell");
+    assert.equal(walk([1]), "ending_tea");
   });
 });

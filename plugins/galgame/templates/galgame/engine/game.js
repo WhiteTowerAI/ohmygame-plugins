@@ -132,7 +132,10 @@ const seen = new Set(store.get("seen", []));
 const endings = new Set(store.get("endings", []));
 let seenDirty = false;
 setInterval(() => {
-  if (seenDirty) store.set("seen", [...seen]), (seenDirty = false);
+  if (seenDirty) {
+    store.set("seen", [...seen]);
+    seenDirty = false;
+  }
 }, 2000);
 
 // Paths: an id without an extension gets the folder's usual one.
@@ -1037,7 +1040,10 @@ function stopVoices() {
     a.talkUntil = 0;
     a.speech.stop();
   }
-  if (loneVoice) loneVoice.pause(), (loneVoice = null);
+  if (loneVoice) {
+    loneVoice.pause();
+    loneVoice = null;
+  }
   waitingVoice = false;
   setBgmDuck(false);
 }
@@ -1133,7 +1139,7 @@ async function command(step, token) {
       a?.player?.setToggles?.({ [slot]: on });
       if (state.stage.chars[args[0]]) {
         state.stage.chars[args[0]].toggles = {
-          ...(state.stage.chars[args[0]].toggles ?? {}),
+          ...state.stage.chars[args[0]].toggles,
           ...(a?.player?.toggles ?? { [slot]: on }),
         };
       }
@@ -1697,7 +1703,7 @@ function openConfig() {
       config[key] = Number(input.value);
       value.textContent = String(format(config[key]));
       store.set("config", config);
-      for (const [ch, audio] of Object.entries(channels)) if (audio) audio.volume = clamp(Number(audio.dataset.level) * config.bgm, 0, 1);
+      for (const audio of Object.values(channels)) if (audio) audio.volume = clamp(Number(audio.dataset.level) * config.bgm, 0, 1);
     });
     return $("label", { class: "gal-config-row" }, $("span", {}, label), input, value);
   };
@@ -1915,7 +1921,11 @@ addEventListener("keydown", (e) => {
   }
   if (overlay.childElementCount || state.mode === "title") return;
   if (e.key === "Control" && !e.repeat) setSkip(true);
-  else if (e.key === " " || e.key === "Enter") (e.preventDefault(), state.hidden ? setHidden(false) : next());
+  else if (e.key === " " || e.key === "Enter") {
+    e.preventDefault();
+    if (state.hidden) setHidden(false);
+    else next();
+  }
   else if (e.key === "a" || e.key === "A") setAuto(!state.auto);
   else if (e.key === "h" || e.key === "H") setHidden(!state.hidden);
   else if (e.key === "l" || e.key === "L" || e.key === "ArrowUp") openLog();
@@ -1979,5 +1989,65 @@ window.__OHMYGAME_PLAYTEST__ = () => {
   };
 };
 
-if (params.get("scene")) newGame(params.get("scene"));
+async function stageCover() {
+  runToken++;
+  state.mode = "title";
+  ui.classList.remove("playing");
+  closeAllOverlays();
+  const bgId = game.titleBackground ?? "";
+  setLight(game.titleLight ?? "");
+  setBg(bgId, 0, true);
+  weather.set(game.titleWeather ?? "", 1);
+  if (bgId && bgId !== "off" && bgId !== "black") {
+    await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = img.onerror = resolve;
+      img.src = asset("bg", bgId, ".webp");
+    });
+  }
+  const leads = (castList.characters ?? [])
+    .map((c) => c?.name)
+    .filter((n) => n && hasVisual(cast[n]))
+    .slice(0, 2);
+  const isPlaque = game.titleLayout === "japanese-plaque";
+  if (leads.length === 2) {
+    await Promise.all([
+      showActor(leads[0], { pos: isPlaque ? -0.44 : -0.26, expr: "smile" }, true),
+      showActor(leads[1], { pos: isPlaque ? -0.02 : 0.26, expr: "happy" }, true),
+    ]);
+  } else if (leads.length === 1) {
+    await showActor(leads[0], { pos: isPlaque ? -0.22 : 0, expr: "smile" }, true);
+  }
+  if (isPlaque) {
+    const lines = Array.isArray(game.titleLines) && game.titleLines.length >= 2 ? game.titleLines : [game.title ?? "", ""];
+    const plaque = $(
+      "div",
+      { class: "gal-title plaque" },
+      $(
+        "div",
+        { class: "gal-title-plaque", style: "animation:none" },
+        $("div", { class: "gal-title-vert" }, $("span", { class: "l1" }, lines[0]), $("span", { class: "l2" }, lines[1])),
+        game.titleSeal ? $("div", { class: "gal-title-seal" }, game.titleSeal) : undefined,
+      ),
+      game.subtitle ? $("div", { class: "gal-title-sub" }, game.subtitle) : undefined,
+    );
+    const sheet = openOverlay(plaque, { modal: true });
+    sheet.style.animation = "none";
+  } else if (game.title) {
+    const banner = $(
+      "div",
+      { class: "gal-title" },
+      $("div", { class: "gal-title-name" }, game.title),
+      game.subtitle ? $("div", { class: "gal-title-sub" }, game.subtitle) : undefined,
+    );
+    const sheet = openOverlay(banner, { modal: true });
+    sheet.style.animation = "none";
+  }
+  await document.fonts?.ready;
+  await sleep(450);
+  document.documentElement.dataset.coverReady = "true";
+}
+
+if (params.has("cover")) stageCover();
+else if (params.get("scene")) newGame(params.get("scene"));
 else toTitle();
