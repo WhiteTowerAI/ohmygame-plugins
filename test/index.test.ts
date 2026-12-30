@@ -118,7 +118,7 @@ describe("index v3", () => {
         [`https://codeload.github.com/Acme/tiles/tar.gz/${createHash("sha1").update("v0.9.0").digest("hex")}`]: source,
         [`https://codeload.github.com/acme/old/tar.gz/${createHash("sha1").update("v2.0.0").digest("hex")}`]: await packed({ "omg-plugin.json": manifest("old", "2.0.0", { icon: undefined }) }),
         "https://github.com/assets/linky.tar.gz": await packed({ "omg-plugin.json": manifest("linky", "0.1.0", { icon: undefined }) }, "linky", { "secrets.txt": "/etc/passwd" }),
-        // Its icon is a folder: listed without one.
+        // Its icon is a folder: rejected by app folderProblems().
         "https://github.com/assets/odd.tar.gz": await packed({ "omg-plugin.json": manifest("odd", "0.1.0"), "icon.svg/readme.txt": "not an icon" }, "odd"),
         "https://github.com/assets/wrong.tar.gz": await packed({ "omg-plugin.json": manifest("wrong", "0.3.0", { icon: undefined }) }),
         "https://github.com/assets/blocked.tar.gz": await packed({ "omg-plugin.json": manifest("blocked", "0.1.0", { icon: undefined }) }),
@@ -134,10 +134,9 @@ describe("index v3", () => {
     };
 
     assert.equal(index.schemaVersion, 3);
-    assert.deepEqual(index.versions.map((version) => `${version.plugin!.id} ${version.version}`), ["acme/odd 0.1.0", "acme/tiles 1.0.0", "acme/tiles 0.9.0", `ohmygame/godot ${godot.version}`]);
+    assert.deepEqual(index.versions.map((version) => `${version.plugin!.id} ${version.version}`), ["acme/tiles 1.0.0", "acme/tiles 0.9.0", `ohmygame/godot ${godot.version}`]);
     assert.deepEqual(index.featured, ["acme/tiles", "ohmygame/godot"]);
-    assert.deepEqual(Object.keys(index.repositories).sort(), ["Acme/tiles", "WhiteTowerAI/ohmygame-plugins", "acme/odd"]);
-    assert.equal(index.versions.find((version) => version.plugin!.id === "acme/odd")!.plugin!.icon, undefined);
+    assert.deepEqual(Object.keys(index.repositories).sort(), ["Acme/tiles", "WhiteTowerAI/ohmygame-plugins"]);
     const tiles = index.versions.find((version) => version.version === "1.0.0")!;
     assert.deepEqual(tiles.plugin, {
       id: "acme/tiles",
@@ -171,6 +170,7 @@ describe("index v3", () => {
     const why = (repository: string) => lines.find((line) => line.includes(` ${repository} `));
     assert.match(why("acme/old")!, /is for the old app/);
     assert.match(why("acme/linky")!, /secrets\.txt is a SymbolicLink/);
+    assert.match(why("acme/odd")!, /"icon" names icon\.svg isn't a publishable file/);
     assert.match(why("acme/wrong")!, /the tag says version 0\.2\.0, and its omg-plugin\.json 0\.3\.0/);
     assert.match(why("acme/blocked")!, /blocked: spam/);
     // Old-app releases aren't downloaded at all.
